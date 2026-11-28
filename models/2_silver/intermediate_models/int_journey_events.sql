@@ -7,8 +7,8 @@ WITH conditions AS (
         cond_end_date AS event_end_date,
         NULL AS event_end_time,
         CASE
-            WHEN condition_type IN ('Situation', 'Finding') THEN condition_type
-            ELSE CONCAT(condition_type, ' Condition')
+            WHEN condition_category = 'Historical Record' THEN condition_category
+            ELSE CONCAT(COALESCE(condition_course, condition_category), ' Condition')
         END AS event_type,
         condition_name AS event_description,
         NULL AS event_reason,

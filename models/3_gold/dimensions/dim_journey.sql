@@ -23,7 +23,7 @@ SELECT
     je.entry_point,
     je.path_signature,
     jc.primary_diagnosis,
-    {{ get_journey_type('jc.condition_type', 'je.total_wellness', 'je.total_encounters', 'je.total_ip_admissions', 'ev.total_procedures') }} AS jny_type,
+    {{ get_journey_type('jc.condition_course', 'je.total_wellness', 'je.total_encounters', 'je.total_ip_admissions', 'ev.total_procedures') }} AS jny_type,
     {{ get_journey_status('jc.primary_condition_code', 'jc.cond_end_date') }} AS jny_status,
     CASE
         WHEN p.death_date BETWEEN je.jny_start_date AND DATE_ADD(je.jny_end_date, 30) THEN 'Deceased'

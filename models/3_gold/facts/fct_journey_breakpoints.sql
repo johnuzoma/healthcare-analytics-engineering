@@ -11,7 +11,7 @@ jny AS (
     SELECT
         je.jny_id,
         {{ get_journey_status('jc.primary_condition_code', 'jc.cond_end_date') }} AS jny_status,
-        {{ get_journey_type('jc.condition_type', 'je.total_wellness', 'je.total_encounters', 'je.total_ip_admissions', 'tp.total_procedures') }} AS jny_type
+        {{ get_journey_type('jc.condition_course', 'je.total_wellness', 'je.total_encounters', 'je.total_ip_admissions', 'tp.total_procedures') }} AS jny_type
     FROM {{ ref('int_agg_journey_encounters') }} AS je
     LEFT JOIN {{ ref('int_journey_conditions') }} AS jc
         ON je.jny_id = jc.jny_id
@@ -119,10 +119,10 @@ unioned AS (
     UNION ALL
     SELECT * FROM careplan_no_follow_up
 )
-select count(*) from (
+
 SELECT
     MD5(CONCAT_WS('|', jny_id, enc_id, breakpoint_type)) AS breakpoint_id,
     *,
     CASE WHEN actual_next_date IS NULL THEN 'N' ELSE 'Y' END AS returned,
     DATEDIFF(DAY, last_event_date, actual_next_date) AS days_to_return
-FROM unioned) sub
+FROM unioned

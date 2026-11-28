@@ -9,4 +9,3 @@ profiles.yml
 dbt_cloud.yml
 .venv
 .env
-classify.py

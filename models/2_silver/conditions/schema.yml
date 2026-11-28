@@ -1,0 +1,19 @@
+version: 2
+
+models:
+  - name: s_conditions
+    columns:
+      - name: condition_category
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Clinical', 'Physiological', 'Social', 'Historical Record', 'Unclear']
+      - name: condition_course
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Acute', 'Chronic', 'Time-limited']
+          - not_null:
+              config:
+                where: "condition_category IN ('Clinical', 'Physiological')"
