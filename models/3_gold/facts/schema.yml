@@ -270,16 +270,6 @@ models:
               config:
                 store_failures: true
 
-      - name: days_since_jny_start
-        data_type: bigint
-        description: "Days since the journey's earliest event. Can differ from the dim's start date, because condition start dates can precede the first encounter."
-        data_tests:
-          - dbt_utils.expression_is_true:
-              arguments:
-                expression: ">= 0"
-              config:
-                store_failures: true
-
       - name: is_readmission_within_30d
         data_type: string
         description: "For Inpatient events: Y if the stay began within 30 days of the patient's previous inpatient discharge, N if not. NA for the first Inpatient event and for all other events."

@@ -11,7 +11,7 @@ Patient the record belongs to.
 {% enddocs %}
 
 {% docs jny_start_date %}
-Start date of the journey's first encounter.
+Start date of the first recorded encounter. NULL when treatment is dated before the first recorded encounter, which signals a missing encounter.
 {% enddocs %}
 
 {% docs jny_end_date %}

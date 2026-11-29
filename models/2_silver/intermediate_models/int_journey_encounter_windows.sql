@@ -1,3 +1,5 @@
+{{ config(materialized='view') }}
+
 SELECT
     jny_id, patient_id, enc_id, provider_id, organization_id, payer_id, enc_start_date,
     LEAD(enc_start_date) OVER jny_w AS next_jny_enc_date,

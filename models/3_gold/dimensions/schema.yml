@@ -377,11 +377,11 @@ models:
         description: |
           Days from the journey's first encounter to its first procedure or medication. 
           Only for journeys with a Clinical or Physiological primary condition. 
-          NULL when no treatment is recorded. Negative values mean treatment is dated before the first encounter."
+          NULL when no treatment is recorded."
         data_tests:
           - dbt_utils.expression_is_true:
               arguments:
                 expression: ">= 0"
               config:
-                severity: warn
+                severity: error
                 store_failures: true

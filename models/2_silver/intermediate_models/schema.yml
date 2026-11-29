@@ -51,10 +51,6 @@ models:
         data_tests:
           - unique
           - not_null
-          - relationships:
-              arguments:
-                to: ref('int_journey_encounters_agg')
-                field: jny_id
 
       - name: primary_condition_code
         data_type: string
@@ -88,7 +84,7 @@ models:
               arguments:
                 values: ['Acute', 'Chronic', 'Time-limited']
 
-  - name: int_journey_encounters_agg
+  - name: int_journey_events_agg
     description: |
       One row per journey, aggregated from its encounters: start and end dates,
       encounter counts by class, the entry point (class of the first encounter) and
@@ -104,17 +100,22 @@ models:
             expression: "total_ip_admissions <= total_encounters AND total_wellness <= total_encounters"
           config:
             store_failures: true
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "(jny_start_date IS NULL) = (entry_point = 'Not Given') AND (entry_point = 'Not Given') = (path_signature LIKE 'Not Given%')"
+          config:
+            store_failures: true
     columns:
       - name: jny_id
         data_type: string
-        description: "Journey key. One row per journey."
+        description: "{{ doc('jny_id') }}"
         data_tests:
           - unique
           - not_null
 
       - name: jny_seq_no
         data_type: int
-        description: "The patient's nth journey, in time order."
+        description: "{{ doc('jny_seq_no') }}"
         data_tests:
           - not_null
           - dbt_utils.expression_is_true:
@@ -125,7 +126,7 @@ models:
 
       - name: patient_id
         data_type: string
-        description: "Patient the journey belongs to."
+        description: "{{ doc('patient_id') }}"
         data_tests:
           - not_null
           - relationships:
@@ -135,13 +136,11 @@ models:
 
       - name: jny_start_date
         data_type: date
-        description: "Start date of the journey's first encounter."
-        data_tests:
-          - not_null
+        description: "{{ doc('jny_start_date') }}"
 
       - name: jny_end_date
         data_type: date
-        description: "End date of the journey's last-ending encounter."
+        description: "{{ doc('jny_end_date') }}"
         data_tests:
           - dbt_utils.expression_is_true:
               arguments:
@@ -172,38 +171,6 @@ models:
         data_tests:
           - not_null
 
-      - name: entry_point
-        data_type: string
-        description: "Encounter class of the journey's first encounter."
-        data_tests:
-          - not_null
-          - accepted_values:
-              arguments:
-                values: ['Ambulatory', 'Wellness', 'Outpatient', 'Urgent Care', 'Emergency', 'Inpatient']
-
-      - name: path_signature
-        data_type: string
-        description: "Encounter classes in time order, joined by ' > ' (for example Wellness > Ambulatory > Ambulatory)."
-        data_tests:
-          - not_null
-
-  - name: int_journey_events_agg
-    description: |
-      One row per journey that has at least one Procedure or Medication event, with
-      the procedure count and the date of the first treatment event. Journeys with
-      neither have no row here, so downstream models left join and COALESCE.
-    columns:
-      - name: jny_id
-        data_type: string
-        description: "Journey key. One row per journey."
-        data_tests:
-          - unique
-          - not_null
-          - relationships:
-              arguments:
-                to: ref('int_journey_encounters_agg')
-                field: jny_id
-
       - name: total_procedures
         data_type: bigint
         description: "Number of Procedure events in the journey. Zero when the journey has only medications."
@@ -217,11 +184,28 @@ models:
 
       - name: first_treatment_date
         data_type: date
-        description: "Earliest start date of a Procedure or Medication event in the journey."
+        description: "Earliest start date of a Procedure or Medication event (if available) in a journey."
         data_tests:
-          - not_null:
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: "<= current_date()"
               config:
-                severity: warn
+                severity: error
+
+      - name: entry_point
+        data_type: string
+        description: "{{ doc('entry_point') }}"
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Ambulatory', 'Wellness', 'Outpatient', 'Urgent Care', 'Emergency', 'Inpatient', 'Not Given']
+
+      - name: path_signature
+        data_type: string
+        description: "{{ doc('path_signature') }}"
+        data_tests:
+          - not_null
 
   - name: int_journey_events
     description: |
@@ -237,10 +221,6 @@ models:
         description: "Journey the event belongs to."
         data_tests:
           - not_null
-          - relationships:
-              arguments:
-                to: ref('int_journey_encounters_agg')
-                field: jny_id
 
       - name: jny_seq_no
         data_type: int
@@ -324,9 +304,10 @@ models:
                   - 'Chronic Condition'
                   - 'Time-limited Condition'
                   - 'Social Condition'
-                  - 'Unclear Condition'
+                  - 'Unclassified Condition'
                   - 'Historical Record'
-                  # add the allergy type values from: SELECT DISTINCT event_type ...
+                  - 'Allergy'
+                  - 'Intolerance'
               config:
                 severity: warn
 

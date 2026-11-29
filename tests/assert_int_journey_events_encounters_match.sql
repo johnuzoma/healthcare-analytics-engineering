@@ -1,4 +1,5 @@
 -- It fails if the encounter half of the events model ever stops matching the encounter model.
+
 SELECT 1
 FROM (
     SELECT

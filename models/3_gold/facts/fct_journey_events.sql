@@ -22,11 +22,6 @@ SELECT
         LAG(event_start_date) OVER (PARTITION BY jny_id ORDER BY event_start_date, event_sort, event_start_time),
         event_start_date
     ) AS days_since_previous_event,
-    DATEDIFF(
-        DAY, 
-        MIN(event_start_date) OVER (PARTITION BY jny_id), 
-        event_start_date
-    ) AS days_since_jny_start,
     CASE
         WHEN event_type <> 'Inpatient' THEN 'NA'
         WHEN prev_ip_end_date IS NULL THEN 'NA'
