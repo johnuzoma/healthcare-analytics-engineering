@@ -8,7 +8,7 @@ WITH conditions AS (
         NULL AS event_end_time,
         CASE
             WHEN condition_category = 'Historical Record' THEN condition_category
-            ELSE CONCAT(COALESCE(condition_course, condition_category), ' Condition')
+            ELSE CONCAT(COALESCE(condition_course, condition_category, 'Unclassified'), ' Condition')
         END AS event_type,
         condition_name AS event_description,
         NULL AS event_reason,

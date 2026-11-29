@@ -257,8 +257,131 @@ models:
         description: ""
   
   - name: dim_journey
-    columns: 
+    description: |
+      One row per patient care journey, with descriptive attributes and journey-level
+      timing. A journey groups a patient's encounters: every non-follow-up encounter
+      starts one, follow-ups join the previous journey, and journeys that share a
+      reason code within 180 days are merged. Measures such as counts and costs are
+      DAX measures on the event fact, not columns here.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - patient_id
+              - jny_seq_no
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "(primary_diagnosis = 'No diagnosis') = (episode_number IS NULL)"
+          config:
+            store_failures: true
+    columns:
       - name: jny_id
+        data_type: string
+        description: "{{ doc('jny_id') }}"
         data_tests:
           - unique
           - not_null
+
+      - name: jny_seq_no
+        data_type: int
+        description: "{{ doc('jny_seq_no') }}"
+
+      - name: patient_id
+        data_type: string
+        description: "{{ doc('patient_id') }}"
+        data_tests:
+          - not_null
+
+      - name: jny_start_date
+        data_type: date
+        description: "{{ doc('jny_start_date') }}"
+
+      - name: jny_end_date
+        data_type: date
+        description: "{{ doc('jny_end_date') }}"
+
+      - name: duration_days
+        data_type: bigint
+        description: "Days from the journey's first encounter start to its last encounter end."
+        data_tests:
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= 0"
+              config:
+                store_failures: true
+
+      - name: entry_point
+        data_type: string
+        description: "{{ doc('entry_point') }}"
+
+      - name: path_signature
+        data_type: string
+        description: "{{ doc('path_signature') }}"
+
+      - name: primary_diagnosis
+        data_type: string
+        description: "{{ doc('primary_diagnosis') }}"
+
+      - name: jny_type
+        data_type: string
+        description: |
+          Acute, Chronic or Time-limited from the primary condition's course. Without
+          a primary condition: Preventive (all encounters wellness), Surgical
+          (inpatient stay with a procedure) or Unclassified.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Acute', 'Chronic', 'Time-limited', 'Preventive', 'Surgical', 'Unclassified']
+
+      - name: jny_status
+        data_type: string
+        description: "Ongoing when the primary condition is open. Completed when it has ended or the journey has no primary condition."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Ongoing', 'Completed']
+
+      - name: outcome_status
+        data_type: string
+        description: "Deceased if the patient died within 30 days of the journey's end, Resolved if the primary condition ended, Ongoing if it is open, otherwise Not applicable."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Deceased', 'Resolved', 'Ongoing', 'Not applicable']
+
+      - name: episode_number
+        data_type: int
+        description: "The patient's nth journey for the same primary condition. NULL when there is no primary condition. Values above 1 are recurrences."
+        data_tests:
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= 1"
+              config:
+                store_failures: true
+
+      - name: days_since_last_episode
+        data_type: bigint
+        description: "Days since the start of the patient's previous journey for the same primary condition. NULL for a first episode or no primary condition."
+        data_tests:
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= 0"
+              config:
+                store_failures: true
+
+      - name: days_to_first_treatment
+        data_type: bigint
+        description: |
+          Days from the journey's first encounter to its first procedure or medication. 
+          Only for journeys with a Clinical or Physiological primary condition. 
+          NULL when no treatment is recorded. Negative values mean treatment is dated before the first encounter."
+        data_tests:
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= 0"
+              config:
+                severity: warn
+                store_failures: true

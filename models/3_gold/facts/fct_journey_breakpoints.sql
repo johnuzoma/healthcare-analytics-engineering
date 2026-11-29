@@ -1,23 +1,14 @@
-WITH total_procedures AS (
-    SELECT
-        jny_id,
-        COUNT(*) AS total_procedures
-    FROM {{ ref('int_journey_events') }}
-    WHERE event_type = 'Procedure'
-    GROUP BY jny_id
-),
-
-jny AS (
+WITH jny AS (
     SELECT
         je.jny_id,
         {{ get_journey_status('jc.primary_condition_code', 'jc.cond_end_date') }} AS jny_status,
-        {{ get_journey_type('jc.condition_course', 'je.total_wellness', 'je.total_encounters', 'je.total_ip_admissions', 'tp.total_procedures') }} AS jny_type
-    FROM {{ ref('int_agg_journey_encounters') }} AS je
+        {{ get_journey_type('jc.condition_course', 'je.total_wellness', 'je.total_encounters', 'je.total_ip_admissions', 'ev.total_procedures') }} AS jny_type
+    FROM {{ ref('int_journey_encounters_agg') }} AS je
     LEFT JOIN {{ ref('int_journey_conditions') }} AS jc
         ON je.jny_id = jc.jny_id
-    LEFT JOIN total_procedures AS tp
-        ON je.jny_id = tp.jny_id
-),
+    LEFT JOIN {{ ref('int_journey_events_agg') }} AS ev
+        ON je.jny_id = ev.jny_id
+), 
 
 gap_threshold_assignment_to_jny AS (
     SELECT
@@ -28,6 +19,7 @@ gap_threshold_assignment_to_jny AS (
             WHEN 'Preventive' THEN 400
             WHEN 'Acute' THEN 90
             WHEN 'Surgical' THEN 90
+            WHEN 'Time-limited' THEN 90
             ELSE 180
         END AS gap_threshold_days
     FROM jny
@@ -75,7 +67,7 @@ lost_to_follow_up AS (
     INNER JOIN {{ ref('s_patients') }} p
         ON e.patient_id = p.id
         AND p.death_date IS NULL
-    CROSS JOIN {{ ref('s_encounter_max_start_date') }} m
+    CROSS JOIN {{ ref('int_encounter_max_start_date') }} m
     WHERE e.next_patient_enc_date IS NULL
         AND DATEADD(e.enc_start_date, j.gap_threshold_days) < m.as_of_date
 ),
@@ -106,7 +98,7 @@ careplan_no_follow_up AS (
     FROM {{ ref('int_journey_encounter_windows') }} e
     INNER JOIN open_careplans cp
         ON e.enc_id = cp.enc_id
-    CROSS JOIN {{ ref('s_encounter_max_start_date') }} AS m
+    CROSS JOIN {{ ref('int_encounter_max_start_date') }} AS m
     WHERE DATEADD(e.enc_start_date, 90) < m.as_of_date
         AND (e.next_patient_enc_date IS NULL
              OR DATEDIFF(DAY, e.enc_start_date, e.next_patient_enc_date) > 90)

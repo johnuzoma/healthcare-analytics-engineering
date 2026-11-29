@@ -150,9 +150,144 @@ models:
 
   - name: fct_journey_events
     description: |
-      ......
-
+      One row per event in a patient's journeys: encounters plus their conditions,
+      allergies, observations, imaging studies, procedures, immunizations,
+      medications and careplans. Join to dim_journey on jny_id. Measures such as
+      event counts, cost and duration are DAX measures. Count journeys from
+      dim_journey, never from this table.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - jny_id
+              - event_seq_no
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "is_readmission_within_30d = 'NA' OR event_type = 'Inpatient'"
+          config:
+            store_failures: true
     columns:
+      - name: jny_id
+        data_type: string
+        description: "{{ doc('jny_id') }}"
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_journey')
+                field: jny_id
+
+      - name: jny_seq_no
+        data_type: int
+        description: "{{ doc('jny_seq_no') }}"
+
+      - name: patient_id
+        data_type: string
+        description: "{{ doc('patient_id') }}"
+
+      - name: enc_id
+        data_type: string
+        description: "{{ doc('enc_id') }}"
+
+      - name: event_start_date
+        data_type: date
+        description: "Start date of the event."
+
+      - name: event_start_time
+        data_type: string
+        description: "Start time (HH:mm:ss). NULL for event types without a time."
+
+      - name: event_end_date
+        data_type: date
+        description: "End date of the event. NULL for open-ended events."
+
+      - name: event_end_time
+        data_type: string
+        description: "End time (HH:mm:ss). NULL for event types without a time."
+
+      - name: event_type
+        data_type: string
+        description: "{{ doc('event_type') }}"
+
+      - name: event_description
+        data_type: string
+        description: "Description of the event."
+
+      - name: event_reason
+        data_type: string
+        description: "Reason for the event, where the source records one."
+
+      - name: cost
+        data_type: double
+        description: "Base cost of the event, where the source records one. NULL otherwise."
+
+      - name: event_sort
+        data_type: int
+        description: "{{ doc('event_sort') }}"
+
+      - name: provider_id
+        data_type: string
+        description: "Provider of the event's encounter."
+
+      - name: organization_id
+        data_type: string
+        description: "Organization of the event's encounter."
+
+      - name: payer_id
+        data_type: string
+        description: "Payer of the event's encounter."
+
+      - name: is_admission_within_10d
+        data_type: string
+        description: "Y or N for encounter rows, depending on whether an inpatient admission followed within 10 days. NA for child events and Inpatient encounters."
+
+      - name: is_encounter
+        data_type: int
+        description: "{{ doc('is_encounter') }}"
+
+      - name: prev_ip_end_date
+        data_type: date
+        description: "End date of the patient's most recent earlier Inpatient event, across all journeys. Used for the readmission flag."
+
+      - name: event_seq_no
+        data_type: int
+        description: "Position of the event within its journey, ordered by date, event_sort and time."
+        data_tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= 1"
+              config:
+                store_failures: true
+
+      - name: days_since_previous_event
+        data_type: bigint
+        description: "Days since the previous event in the same journey. NULL for the first event."
+        data_tests:
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= 0"
+              config:
+                store_failures: true
+
+      - name: days_since_jny_start
+        data_type: bigint
+        description: "Days since the journey's earliest event. Can differ from the dim's start date, because condition start dates can precede the first encounter."
+        data_tests:
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= 0"
+              config:
+                store_failures: true
+
+      - name: is_readmission_within_30d
+        data_type: string
+        description: "For Inpatient events: Y if the stay began within 30 days of the patient's previous inpatient discharge, N if not. NA for the first Inpatient event and for all other events."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Y', 'N', 'NA']
 
   - name: fct_journey_breakpoints
     description: |
@@ -200,7 +335,7 @@ models:
 
       - name: jny_id
         data_type: string
-        description: "Journey the breakpoint belongs to. Relates to dim_journey."
+        description: "{{ doc('jny_id') }}"
         data_tests:
           - not_null
           - relationships:
@@ -210,7 +345,7 @@ models:
 
       - name: patient_id
         data_type: string
-        description: "Patient the journey belongs to."
+        description: "{{ doc('patient_id') }}"
         data_tests:
           - not_null
           - relationships:

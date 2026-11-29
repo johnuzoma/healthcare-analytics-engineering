@@ -16,7 +16,7 @@ WITH payers AS (
         LAG(payer) OVER (PARTITION BY patient ORDER BY start_year) AS previous_payer_id,
         payer AS current_payer_id,
         secondary_payer AS secondary_payer_id,
-        {{ replace_nulls('ownership') }} AS ownership,
+        COALESCE(ownership, 'Not Given') AS ownership,
         ROW_NUMBER() OVER (PARTITION BY patient ORDER BY start_year) - 1 AS switch_sequence
     FROM {{ source('bronze', 'payer_transitions') }}
 )

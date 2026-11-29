@@ -1,0 +1,409 @@
+version: 2
+
+models:
+  - name: int_journey_encounter_windows
+    description: "One row per encounter, with the next encounter's date, payer, provider and organization within the same journey and across all of the patient's encounters. Feeds the breakpoint model."
+    columns:
+      - name: enc_id
+        data_tests:
+          - unique
+          - not_null
+      - name: jny_id
+        data_tests:
+          - not_null
+      - name: next_jny_enc_date
+        data_tests:
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= enc_start_date"
+              config:
+                store_failures: true
+      - name: next_patient_enc_date
+        data_tests:
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= enc_start_date"
+              config:
+                store_failures: true
+
+  - name: int_journey_conditions
+    description: |
+      One row per journey with its primary condition. The primary condition is the
+      earliest-starting Clinical or Physiological condition across the journey's
+      encounters, with ties broken by the lowest condition code. Journeys with no
+      such condition still get a row: the condition columns are NULL and
+      primary_diagnosis is 'No diagnosis'. Feeds dim_journey and the breakpoint model.
+    data_tests:
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "primary_condition_code IS NOT NULL OR primary_diagnosis = 'No diagnosis'"
+          config:
+            store_failures: true
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "primary_condition_code IS NOT NULL OR condition_course IS NULL"
+          config:
+            store_failures: true
+    columns:
+      - name: jny_id
+        data_type: string
+        description: "Journey key. One row per journey."
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('int_journey_encounters_agg')
+                field: jny_id
+
+      - name: primary_condition_code
+        data_type: string
+        description: "Code of the journey's primary condition. NULL when the journey has no Clinical or Physiological condition."
+
+      - name: primary_diagnosis
+        data_type: string
+        description: "Name of the primary condition, or 'No diagnosis'."
+        data_tests:
+          - not_null
+
+      - name: cond_start_date
+        data_type: date
+        description: "Start date of the primary condition."
+
+      - name: cond_end_date
+        data_type: date
+        description: "End date of the primary condition. NULL means still open."
+        data_tests:
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= cond_start_date"
+              config:
+                store_failures: true
+
+      - name: condition_course
+        data_type: string
+        description: "Acute, Chronic or Time-limited, from the primary condition. NULL when there is no primary condition."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Acute', 'Chronic', 'Time-limited']
+
+  - name: int_journey_encounters_agg
+    description: |
+      One row per journey, aggregated from its encounters: start and end dates,
+      encounter counts by class, the entry point (class of the first encounter) and
+      the ordered path of encounter classes. Feeds dim_journey and the breakpoint model.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - patient_id
+              - jny_seq_no
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "total_ip_admissions <= total_encounters AND total_wellness <= total_encounters"
+          config:
+            store_failures: true
+    columns:
+      - name: jny_id
+        data_type: string
+        description: "Journey key. One row per journey."
+        data_tests:
+          - unique
+          - not_null
+
+      - name: jny_seq_no
+        data_type: int
+        description: "The patient's nth journey, in time order."
+        data_tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= 1"
+              config:
+                store_failures: true
+
+      - name: patient_id
+        data_type: string
+        description: "Patient the journey belongs to."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('s_patients')
+                field: id
+
+      - name: jny_start_date
+        data_type: date
+        description: "Start date of the journey's first encounter."
+        data_tests:
+          - not_null
+
+      - name: jny_end_date
+        data_type: date
+        description: "End date of the journey's last-ending encounter."
+        data_tests:
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= jny_start_date"
+              config:
+                store_failures: true
+
+      - name: total_encounters
+        data_type: bigint
+        description: "Number of encounters in the journey."
+        data_tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= 1"
+              config:
+                store_failures: true
+
+      - name: total_ip_admissions
+        data_type: bigint
+        description: "Number of Inpatient encounters."
+        data_tests:
+          - not_null
+
+      - name: total_wellness
+        data_type: bigint
+        description: "Number of Wellness encounters."
+        data_tests:
+          - not_null
+
+      - name: entry_point
+        data_type: string
+        description: "Encounter class of the journey's first encounter."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Ambulatory', 'Wellness', 'Outpatient', 'Urgent Care', 'Emergency', 'Inpatient']
+
+      - name: path_signature
+        data_type: string
+        description: "Encounter classes in time order, joined by ' > ' (for example Wellness > Ambulatory > Ambulatory)."
+        data_tests:
+          - not_null
+
+  - name: int_journey_events_agg
+    description: |
+      One row per journey that has at least one Procedure or Medication event, with
+      the procedure count and the date of the first treatment event. Journeys with
+      neither have no row here, so downstream models left join and COALESCE.
+    columns:
+      - name: jny_id
+        data_type: string
+        description: "Journey key. One row per journey."
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('int_journey_encounters_agg')
+                field: jny_id
+
+      - name: total_procedures
+        data_type: bigint
+        description: "Number of Procedure events in the journey. Zero when the journey has only medications."
+        data_tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= 0"
+              config:
+                store_failures: true
+
+      - name: first_treatment_date
+        data_type: date
+        description: "Earliest start date of a Procedure or Medication event in the journey."
+        data_tests:
+          - not_null:
+              config:
+                severity: warn
+
+  - name: int_journey_events
+    description: |
+      One row per event. It combines every encounter (is_encounter = 1) with every
+      child record joined to its encounter's journey: conditions, allergies,
+      observations, imaging studies, procedures, immunizations, medications and
+      careplans (is_encounter = 0). Because a child record inherits its encounter's
+      journey, a journey's events span several event types. event_sort orders event
+      types that share a date. Feeds the event fact and int_journey_events_agg.
+    columns:
+      - name: jny_id
+        data_type: string
+        description: "Journey the event belongs to."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('int_journey_encounters_agg')
+                field: jny_id
+
+      - name: jny_seq_no
+        data_type: int
+        description: "The patient's nth journey."
+        data_tests:
+          - not_null
+
+      - name: patient_id
+        data_type: string
+        description: "Patient the event belongs to."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('s_patients')
+                field: id
+
+      - name: enc_id
+        data_type: string
+        description: "Encounter the event belongs to. Repeats across the events of one encounter."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('s_encounter_journeys')
+                field: enc_id
+
+      - name: event_start_date
+        data_type: date
+        description: "Start date of the event."
+        data_tests:
+          - not_null:
+              config:
+                severity: warn
+
+      - name: event_start_time
+        data_type: string
+        description: "Start time (HH:mm:ss). NULL for event types without a time."
+
+      - name: event_end_date
+        data_type: date
+        description: "End date of the event. NULL for open-ended events."
+        data_tests:
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= event_start_date"
+              config:
+                severity: warn
+                store_failures: true
+
+      - name: event_end_time
+        data_type: string
+        description: "End time (HH:mm:ss). NULL for event types without a time."
+
+      - name: event_type
+        data_type: string
+        description: |
+          Kind of event: the encounter class for encounter rows; Procedure, Imaging
+          Study, Immunization, Observation, Medication or Careplan for the matching
+          child records; the allergy type for allergies; and for conditions, the
+          course or category plus ' Condition' (for example Chronic Condition), or
+          Historical Record.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - 'Wellness'
+                  - 'Outpatient'
+                  - 'Ambulatory'
+                  - 'Emergency'
+                  - 'Urgent Care'
+                  - 'Inpatient'
+                  - 'Procedure'
+                  - 'Imaging Study'
+                  - 'Immunization'
+                  - 'Observation'
+                  - 'Medication'
+                  - 'Careplan'
+                  - 'Acute Condition'
+                  - 'Chronic Condition'
+                  - 'Time-limited Condition'
+                  - 'Social Condition'
+                  - 'Unclear Condition'
+                  - 'Historical Record'
+                  # add the allergy type values from: SELECT DISTINCT event_type ...
+              config:
+                severity: warn
+
+      - name: event_description
+        data_type: string
+        description: "Description of the event."
+
+      - name: event_reason
+        data_type: string
+        description: "Reason for the event, where the source records one."
+
+      - name: cost
+        data_type: double
+        description: "Base cost of the event, where the source records one. NULL for event types without a cost."
+        data_tests:
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= 0"
+              config:
+                severity: warn
+                store_failures: true
+
+      - name: event_sort
+        data_type: int
+        description: "Order for events that share a date: encounter classes 1-6, then allergy, observation, condition, imaging, procedure, immunization, medication, careplan (7-14)."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+                quote: false
+
+      - name: provider_id
+        data_type: string
+        description: "Provider of the event's encounter."
+
+      - name: organization_id
+        data_type: string
+        description: "Organization of the event's encounter."
+
+      - name: payer_id
+        data_type: string
+        description: "Payer of the event's encounter."
+
+      - name: is_admission_within_10d
+        data_type: string
+        description: "Y or N for encounter rows, depending on whether an inpatient admission followed within 10 days. NA for child events and Inpatient encounters."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Y', 'N', 'NA']
+
+      - name: is_encounter
+        data_type: int
+        description: "1 for encounter rows, 0 for child events."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [0, 1]
+                quote: false
+
+  - name: int_encounter_max_start_date
+    description: |
+      A single row holding the latest encounter start date in the source data.
+      Breakpoint logic measures overdue time against this date, not today's date,
+      so a dataset that stops early does not make every journey look abandoned.
+    columns:
+      - name: as_of_date
+        data_type: date
+        description: "Latest encounter start date in bronze."
+        data_tests:
+          - unique
+          - not_null
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: "<= current_date()"
+              config:
+                severity: warn
