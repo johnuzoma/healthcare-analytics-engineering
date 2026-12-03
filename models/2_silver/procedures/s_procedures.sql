@@ -11,5 +11,6 @@ SELECT
     description AS pr_description,
     base_cost AS pr_base_cost,
     CAST(reasoncode AS STRING) AS reason_code,
-    reasondescription AS pr_reason
+    reasondescription AS pr_reason,
+    loaded_at
 FROM {{ source('bronze', 'procedures') }}

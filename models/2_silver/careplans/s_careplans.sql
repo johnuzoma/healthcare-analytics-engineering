@@ -7,5 +7,6 @@ SELECT
     CAST(code AS STRING) AS code,
     description AS cp_description,
     CAST(reasoncode AS STRING) AS reason_code,
-    reasondescription AS cp_reason
+    reasondescription AS cp_reason,
+    loaded_at
 FROM {{ source('bronze', 'careplans') }}

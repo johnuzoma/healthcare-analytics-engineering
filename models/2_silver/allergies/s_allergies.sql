@@ -12,5 +12,6 @@ SELECT
     ") }} AS first_alg_reaction,
     {{ capitalize_value("
         (CONCAT(severity2, ' ', description2))
-    ") }} AS second_alg_reaction
+    ") }} AS second_alg_reaction,
+    loaded_at
 FROM {{ source('bronze', 'allergies') }}

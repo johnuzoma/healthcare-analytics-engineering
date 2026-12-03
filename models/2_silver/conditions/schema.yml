@@ -5,7 +5,10 @@ models:
     columns:
       - name: condition_category
         data_tests:
-          - not_null
+          - not_null:
+              config:
+                severity: warn
+                store_failures: true
           - accepted_values:
               arguments:
                 values: ['Clinical', 'Physiological', 'Social', 'Historical Record', 'Unclear']

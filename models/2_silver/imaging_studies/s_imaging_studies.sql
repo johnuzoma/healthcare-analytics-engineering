@@ -13,5 +13,6 @@ SELECT
     instance_uid,
     sop_code,
     sop_description AS sop_description,
-    CAST(procedure_code AS STRING) AS procedure_code
+    CAST(procedure_code AS STRING) AS procedure_code,
+    loaded_at
 FROM {{ source('bronze', 'imaging_studies') }}

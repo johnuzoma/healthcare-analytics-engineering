@@ -11,5 +11,6 @@ SELECT
     description AS obs_description,
     value AS obs_value,
     units AS obs_unit,
-    type AS obs_type
+    type AS obs_type,
+    loaded_at
 FROM {{ source('bronze', 'observations') }}

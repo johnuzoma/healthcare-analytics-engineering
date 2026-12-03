@@ -6,5 +6,6 @@ SELECT
     encounter AS enc_id,
     CAST(code AS STRING) AS code,
     description AS imm_description,
-    base_cost AS imm_base_cost
+    base_cost AS imm_base_cost,
+    loaded_at
 FROM {{ source('bronze', 'immunizations') }}

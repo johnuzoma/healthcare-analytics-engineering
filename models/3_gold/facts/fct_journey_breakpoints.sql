@@ -4,7 +4,7 @@ WITH jny AS (
         {{ get_journey_status('jc.primary_condition_code', 'jc.cond_end_date') }} AS jny_status,
         {{ get_journey_type('jc.condition_course', 'je.total_wellness', 'je.total_encounters', 'je.total_ip_admissions', 'je.total_procedures') }} AS jny_type
     FROM {{ ref('int_journey_events_agg') }} AS je
-    LEFT JOIN {{ ref('int_journey_conditions') }} AS jc
+    LEFT JOIN {{ ref('int_journey_primary_condition') }} AS jc
         ON je.jny_id = jc.jny_id
 ), 
 

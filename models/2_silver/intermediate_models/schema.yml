@@ -26,7 +26,7 @@ models:
               config:
                 store_failures: true
 
-  - name: int_journey_conditions
+  - name: int_journey_primary_condition
     description: |
       One row per journey with its primary condition. The primary condition is the
       earliest-starting Clinical or Physiological condition across the journey's

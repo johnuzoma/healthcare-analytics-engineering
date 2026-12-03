@@ -30,7 +30,8 @@ enc AS (
             WHEN payer_coverage > 0 AND p.encounter IS NOT NULL THEN 'FPP'
             ELSE 'Per Diem'
         END AS enc_billing_type,
-        CASE WHEN LOWER(description) LIKE '%follow-up%' THEN 1 ELSE 0 END AS is_follow_up
+        CASE WHEN LOWER(description) LIKE '%follow-up%' THEN 1 ELSE 0 END AS is_follow_up,
+        enc.loaded_at
     FROM {{ source('bronze', 'encounters') }} enc
     LEFT JOIN proc_enc p
         ON enc.id = p.encounter

@@ -42,7 +42,8 @@ encounter_jnys AS (
         provider_id,
         organization_id,
         payer_id,
-        is_admission_within_10d
+        is_admission_within_10d,
+        loaded_at
     FROM {{ ref('s_encounter_journeys') }}
 ),
 
@@ -185,6 +186,7 @@ journeyed AS (
         ej.organization_id,
         ej.payer_id,
         'NA' AS is_admission_within_10d,
+        ej.loaded_at,
         0 AS is_encounter
     FROM unioned AS u
     INNER JOIN encounter_jnys AS ej

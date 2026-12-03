@@ -12,7 +12,8 @@ WITH base AS (
                 OR LOWER(description) LIKE '%disorder%'
                 THEN 'Clinical'
             ELSE {{ capitalize_value('cc.condition_category') }}
-        END AS condition_category
+        END AS condition_category,
+        loaded_at
     FROM {{ source('bronze', 'conditions') }} c
     LEFT JOIN {{ ref('condition_classification') }} cc
         ON CAST(c.code AS STRING) = cc.condition_code

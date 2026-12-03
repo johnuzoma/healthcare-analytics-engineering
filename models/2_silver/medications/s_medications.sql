@@ -34,7 +34,9 @@ WITH transformed_meds AS (
         CASE
             WHEN ROW_NUMBER() OVER (PARTITION BY patient, code ORDER BY start) > 1 THEN 'Refill'
             ELSE 'Initial'
-        END AS fill_type
+        END AS fill_type,
+
+        loaded_at
     FROM {{ source('bronze', 'medications') }}
     WHERE start <= stop
 ),
