@@ -12,9 +12,9 @@ WITH nodes AS (
         unique_id,
         CASE
             WHEN schema_name = '1_bronze' THEN 'bronze'
-            WHEN schema_name = '2_silver' AND name LIKE 's_%' THEN 'silver'
-            WHEN schema_name = '2_silver' AND name LIKE 'int_%' THEN 'int_silver'
-            WHEN schema_name = '3_gold' THEN 'gold'
+            WHEN schema_name = '2_silver' THEN 'silver'
+            WHEN schema_name = '3_int' THEN 'intermediate'
+            WHEN schema_name = '4_gold' THEN 'gold'
         END AS layer
    FROM {{ info_schema('models') }}
 ),
@@ -22,10 +22,10 @@ WITH nodes AS (
 allowed (parent_layer, child_layer) AS (
     VALUES
         ('bronze', 'silver'),
-        ('silver', 'int_silver'),
-        ('int_silver', 'int_silver'),
+        ('silver', 'intermediate'),
+        ('intermediate', 'intermediate'),
         ('silver', 'gold'),
-        ('int_silver', 'gold')
+        ('intermediate', 'gold')
 )
 
 SELECT
