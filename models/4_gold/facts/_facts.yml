@@ -1,5 +1,15 @@
 version: 2
 
+groups:
+  - name: core_metrics
+    owner:
+      name: John
+      email: john.uzoma.ai@gmail.com
+  - name: curated_analytics
+    owner:
+      name: John
+      email: john.uzoma.ai@gmail.com
+
 models:
   - name: fct_encounters
     description: |
@@ -148,6 +158,9 @@ models:
         data_type: string
         description: ""
 
+  # ---------------------------------------------------------------------------
+  # CORE: high blast radius. Contract enforced, all tests severity=error.
+  # ---------------------------------------------------------------------------
   - name: fct_journey_events
     description: |
       One row per event in a patient's journeys: encounters plus their conditions,
@@ -155,6 +168,16 @@ models:
       medications and careplans. Join to dim_journey on jny_id. Measures such as
       event counts, cost and duration are DAX measures. Count journeys from
       dim_journey, never from this table.
+    config:
+      group: core_metrics
+      access: public
+      tags: ['core']
+      contract:
+        enforced: true
+      meta:
+        tier: core
+        blast_radius: high
+        grain: "jny_id + event_seq_no"
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -167,9 +190,22 @@ models:
           config:
             store_failures: true
     columns:
+      - name: event_id
+        data_type: string
+        description: "Surrogate key: MD5 hash of jny_id and event_seq_no. Primary key of the table."
+        constraints:
+          - type: not_null
+        data_tests:
+          - unique
+
+        entity:
+          type: primary
+          name: journey_event
       - name: jny_id
         data_type: string
         description: "{{ doc('jny_id') }}"
+        constraints:
+          - type: not_null
         data_tests:
           - not_null
           - relationships:
@@ -177,6 +213,9 @@ models:
                 to: ref('dim_journey')
                 field: jny_id
 
+        entity:
+          type: foreign
+          name: journey
       - name: jny_seq_no
         data_type: int
         description: "{{ doc('jny_seq_no') }}"
@@ -184,7 +223,14 @@ models:
       - name: patient_id
         data_type: string
         description: "{{ doc('patient_id') }}"
+        constraints:
+          - type: not_null
+        data_tests:
+          - not_null
 
+        entity:
+          type: foreign
+          name: patient
       - name: enc_id
         data_type: string
         description: "{{ doc('enc_id') }}"
@@ -192,11 +238,34 @@ models:
       - name: event_start_date
         data_type: date
         description: "Start date of the event."
+        constraints:
+          - type: not_null
+        data_tests:
+          - not_null
 
+        dimension:
+          type: time
+        granularity: day
       - name: event_start_time
         data_type: string
         description: "Start time (HH:mm:ss). NULL for event types without a time."
 
+      - name: time_key
+        data_type: int
+        description: "30-minute slot of event_start_time (0 = 00:00, 47 = 23:30). Joins to dim_time. NULL for event types without a time."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_time')
+                field: time_key
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: "BETWEEN 0 AND 47"
+              config:
+                store_failures: true
+
+        dimension:
+          type: categorical
       - name: event_end_date
         data_type: date
         description: "End date of the event. NULL for open-ended events."
@@ -208,7 +277,13 @@ models:
       - name: event_type
         data_type: string
         description: "{{ doc('event_type') }}"
+        constraints:
+          - type: not_null
+        data_tests:
+          - not_null
 
+        dimension:
+          type: categorical
       - name: event_description
         data_type: string
         description: "Description of the event."
@@ -240,7 +315,13 @@ models:
       - name: is_admission_within_10d
         data_type: string
         description: "Y or N for encounter rows, depending on whether an inpatient admission followed within 10 days. NA for child events and Inpatient encounters."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Y', 'N', 'NA']
 
+        dimension:
+          type: categorical
       - name: is_encounter
         data_type: int
         description: "{{ doc('is_encounter') }}"
@@ -252,6 +333,8 @@ models:
       - name: event_seq_no
         data_type: int
         description: "Position of the event within its journey, ordered by date, event_sort and time."
+        constraints:
+          - type: not_null
         data_tests:
           - not_null
           - dbt_utils.expression_is_true:
@@ -273,12 +356,72 @@ models:
       - name: is_readmission_within_30d
         data_type: string
         description: "For Inpatient events: Y if the stay began within 30 days of the patient's previous inpatient discharge, N if not. NA for the first Inpatient event and for all other events."
+        constraints:
+          - type: not_null
         data_tests:
           - not_null
           - accepted_values:
               arguments:
                 values: ['Y', 'N', 'NA']
 
+      - name: loaded_at
+        data_type: timestamp
+        description: "When the row was loaded by the incremental run. Audit column, not a business date."
+  # ---------------------------------------------------------------------------
+  # CURATED: medium blast radius. No contract. Grain tests stay at error
+  # (wrong grain = wrong counts); everything else warns.
+  # ---------------------------------------------------------------------------
+        dimension:
+          type: categorical
+    semantic_model:
+      enabled: true
+    agg_time_dimension: event_start_date
+    metrics:
+      - name: event_count
+        label: Events
+        description: "All journey events (encounters and their child events)."
+        type: simple
+        agg: count
+        expr: "1"
+
+      - name: encounter_count
+        label: Encounters
+        description: "Encounter rows only (is_encounter = 1)."
+        type: simple
+        agg: sum
+        expr: is_encounter
+
+      - name: total_event_cost
+        label: Total event cost
+        description: "Sum of base cost. NULL costs are ignored (unknown, not zero)."
+        type: simple
+        agg: sum
+        expr: cost
+
+      - name: inpatient_stays
+        label: Inpatient stays
+        description: "Inpatient encounter events."
+        type: simple
+        agg: sum
+        expr: "CASE WHEN event_type = 'Inpatient' THEN 1 ELSE 0 END"
+
+      - name: readmissions_30d
+        label: 30-day readmissions
+        description: "Inpatient stays that began within 30 days of the patient's previous inpatient discharge (flag = Y)."
+        type: simple
+        agg: sum
+        expr: "CASE WHEN is_readmission_within_30d = 'Y' THEN 1 ELSE 0 END"
+
+      - name: readmission_eligible_stays
+        label: Readmission-eligible stays
+        description: "Inpatient stays with a previous stay to compare against (flag = Y or N). Excludes each patient's first stay (NA)."
+        type: simple
+        agg: sum
+        expr: "CASE WHEN is_readmission_within_30d IN ('Y', 'N') THEN 1 ELSE 0 END"
+
+  # ---------------------------------------------------------------------------
+  # fct_journey_breakpoints (CURATED)
+  # ---------------------------------------------------------------------------
   - name: fct_journey_breakpoints
     description: |
       One row per breakpoint, meaning a point where a patient's care journey
@@ -306,7 +449,14 @@ models:
         For Careplan without follow-up it is the patient's next encounter in
         any journey. Do not compare the flags across breakpoint types.
       - Any later encounter, including wellness visits, counts as a return.
-
+    config:
+      group: curated_analytics
+      access: protected
+      tags: ['curated']
+      meta:
+        tier: curated
+        blast_radius: medium
+        grain: "jny_id + enc_id + breakpoint_type"
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -323,6 +473,9 @@ models:
           - unique
           - not_null
 
+        entity:
+          type: primary
+          name: breakpoint
       - name: jny_id
         data_type: string
         description: "{{ doc('jny_id') }}"
@@ -332,17 +485,29 @@ models:
               arguments:
                 to: ref('dim_journey')
                 field: jny_id
+              config:
+                severity: warn
 
+        entity:
+          type: foreign
+          name: journey
       - name: patient_id
         data_type: string
         description: "{{ doc('patient_id') }}"
         data_tests:
-          - not_null
+          - not_null:
+              config:
+                severity: warn
           - relationships:
               arguments:
                 to: ref('dim_patient')
                 field: id
+              config:
+                severity: warn
 
+        entity:
+          type: foreign
+          name: patient
       - name: enc_id
         data_type: string
         description: "Last encounter before the drop-off. The breakpoint is anchored to this encounter."
@@ -357,6 +522,8 @@ models:
               arguments:
                 to: ref('dim_provider')
                 field: id
+              config:
+                severity: warn
 
       - name: organization_id
         data_type: string
@@ -366,6 +533,8 @@ models:
               arguments:
                 to: ref('dim_organization')
                 field: id
+              config:
+                severity: warn
 
       - name: payer_id
         data_type: string
@@ -375,6 +544,8 @@ models:
               arguments:
                 to: ref('dim_payer')
                 field: id
+              config:
+                severity: warn
 
       - name: breakpoint_type
         data_type: string
@@ -384,23 +555,35 @@ models:
           - accepted_values:
               arguments:
                 values: ['Gap in care', 'Lost to follow-up', 'Careplan without follow-up']
+              config:
+                severity: warn
 
+        dimension:
+          type: categorical
       - name: last_event_date
         data_type: date
         description: "Start date of the anchoring encounter, the last contact before the drop-off."
         data_tests:
-          - not_null
+          - not_null:
+              config:
+                severity: warn
 
+        dimension:
+          type: time
+        granularity: day
       - name: expected_next_date
         data_type: date
         description: "Date by which the next encounter was expected (last_event_date plus the threshold for the breakpoint type)."
         data_tests:
-          - not_null
+          - not_null:
+              config:
+                severity: warn
           - dbt_utils.expression_is_true:
               arguments:
                 expression: "> last_event_date"
               config:
                 store_failures: true
+                severity: warn
 
       - name: actual_next_date
         data_type: date
@@ -411,17 +594,21 @@ models:
                 expression: ">= last_event_date"
               config:
                 store_failures: true
+                severity: warn
 
       - name: days_overdue
         data_type: bigint
         description: "How many days past the expected date the patient returned, or for patients who never returned, how many days past it as of the dataset's latest date."
         data_tests:
-          - not_null
+          - not_null:
+              config:
+                severity: warn
           - dbt_utils.expression_is_true:
               arguments:
                 expression: "> 0"
               config:
                 store_failures: true
+                severity: warn
 
       - name: payer_changed
         data_type: string
@@ -430,7 +617,11 @@ models:
           - accepted_values:
               arguments:
                 values: ['Y', 'N', 'NA']
+              config:
+                severity: warn
 
+        dimension:
+          type: categorical
       - name: provider_changed
         data_type: string
         description: "Y if the provider differs on the next encounter, N if not, NA if the patient never returned."
@@ -438,7 +629,11 @@ models:
           - accepted_values:
               arguments:
                 values: ['Y', 'N', 'NA']
+              config:
+                severity: warn
 
+        dimension:
+          type: categorical
       - name: hospital_changed
         data_type: string
         description: "Y if the organization differs on the next encounter, N if not, NA if the patient never returned."
@@ -446,16 +641,26 @@ models:
           - accepted_values:
               arguments:
                 values: ['Y', 'N', 'NA']
+              config:
+                severity: warn
 
+        dimension:
+          type: categorical
       - name: returned
         data_type: string
         description: "Y if the patient had a later encounter (actual_next_date is set), otherwise N."
         data_tests:
-          - not_null
+          - not_null:
+              config:
+                severity: warn
           - accepted_values:
               arguments:
                 values: ['Y', 'N']
+              config:
+                severity: warn
 
+        dimension:
+          type: categorical
       - name: days_to_return
         data_type: bigint
         description: "Days from last_event_date to actual_next_date. NULL when the patient never returned."
@@ -465,3 +670,71 @@ models:
                 expression: ">= 0"
               config:
                 store_failures: true
+                severity: warn
+    semantic_model:
+      enabled: true
+    agg_time_dimension: last_event_date
+    metrics:
+      - name: breakpoint_count
+        label: Breakpoints
+        description: "Breakpoint rows. One encounter can trigger several types, so this overstates journeys. Use journeys_with_breakpoint for journeys."
+        type: simple
+        agg: count
+        expr: "1"
+
+      - name: journeys_with_breakpoint
+        label: Journeys with a breakpoint
+        description: "Distinct journeys with at least one breakpoint."
+        type: simple
+        agg: count_distinct
+        expr: jny_id
+
+      - name: breakpoints_returned
+        label: Breakpoints where patient returned
+        description: "Breakpoints where the patient later had any encounter (returned = Y)."
+        type: simple
+        agg: sum
+        expr: "CASE WHEN returned = 'Y' THEN 1 ELSE 0 END"
+
+      - name: avg_days_overdue
+        label: Average days overdue
+        description: "Average days past the expected return date, measured against the dataset's latest date, not today."
+        type: simple
+        agg: average
+        expr: days_overdue
+
+# -----------------------------------------------------------------------------
+# Ratio metrics (top-level because they combine metrics)
+# -----------------------------------------------------------------------------
+
+# -----------------------------------------------------------------------------
+# Ratio metrics (top-level: they combine metrics, some across models)
+# -----------------------------------------------------------------------------
+metrics:
+  - name: recurrence_rate
+    label: Recurrence rate
+    description: "Share of journeys that are a repeat episode of the same primary condition: recurrent_journeys / journey_count."
+    type: ratio
+    numerator: recurrent_journeys
+    denominator: journey_count
+
+  - name: readmission_rate_30d
+    label: 30-day readmission rate
+    description: "Share of repeat inpatient stays that began within 30 days of the previous discharge: readmissions_30d / readmission_eligible_stays. Not the CMS index-admission definition. CORE metric."
+    type: ratio
+    numerator: readmissions_30d
+    denominator: readmission_eligible_stays
+
+  - name: breakpoint_return_rate
+    label: Breakpoint return rate
+    description: "Share of breakpoints where the patient later returned: breakpoints_returned / breakpoint_count. CURATED metric."
+    type: ratio
+    numerator: breakpoints_returned
+    denominator: breakpoint_count
+
+  - name: breakpoint_journey_rate
+    label: Share of journeys with a breakpoint
+    description: "journeys_with_breakpoint / journey_count. Best grouped by journey attributes (type, status), not by time: the two sides use different dates (last_event_date vs journey start). CURATED metric."
+    type: ratio
+    numerator: journeys_with_breakpoint
+    denominator: journey_count

@@ -34,23 +34,38 @@ WITH base AS (
         WHERE loaded_at >= (SELECT COALESCE(MAX(loaded_at), TIMESTAMP '1900-01-01') FROM {{ this }})
     )
     {% endif %}
+),
+
+final AS (
+    SELECT
+        *,
+        ROW_NUMBER() OVER (
+            PARTITION BY jny_id
+            ORDER BY event_start_date, event_sort, event_start_time
+        ) AS event_seq_no,
+        DATEDIFF(
+            DAY, 
+            LAG(event_start_date) OVER (PARTITION BY jny_id ORDER BY event_start_date, event_sort, event_start_time),
+            event_start_date
+        ) AS days_since_previous_event,
+        CASE
+            WHEN event_type <> 'Inpatient' THEN 'NA'
+            WHEN prev_ip_end_date IS NULL THEN 'NA'
+            WHEN DATEDIFF(DAY, prev_ip_end_date, event_start_date) BETWEEN 0 AND 30 THEN 'Y'
+            ELSE 'N'
+        END AS is_readmission_within_30d
+    FROM base
 )
 
+-- Add this column to the final SELECT of fct_journey_events.sql.
+-- Gives the Core fact a single-column primary key, which the semantic layer
+-- needs as its primary entity. Same MD5 pattern as breakpoint_id.
+-- The contract will fail until event_id is also in the YAML (it is in
+-- _gold__semantic_layer.yml).
+
 SELECT
-    *,
-    ROW_NUMBER() OVER (
-        PARTITION BY jny_id
-        ORDER BY event_start_date, event_sort, event_start_time
-    ) AS event_seq_no,
-    DATEDIFF(
-        DAY, 
-        LAG(event_start_date) OVER (PARTITION BY jny_id ORDER BY event_start_date, event_sort, event_start_time),
-        event_start_date
-    ) AS days_since_previous_event,
-    CASE
-        WHEN event_type <> 'Inpatient' THEN 'NA'
-        WHEN prev_ip_end_date IS NULL THEN 'NA'
-        WHEN DATEDIFF(DAY, prev_ip_end_date, event_start_date) BETWEEN 0 AND 30 THEN 'Y'
-        ELSE 'N'
-    END AS is_readmission_within_30d
-FROM base
+    {{ dbt_utils.generate_surrogate_key(['jny_id', 'event_seq_no']) }} AS event_id,
+    CAST(SUBSTR(event_start_time, 1, 2) AS INT) * 2
+    + CASE WHEN CAST(SUBSTR(event_start_time, 4, 2) AS INT) >= 30 THEN 1 ELSE 0 END AS time_key,
+    *
+FROM final

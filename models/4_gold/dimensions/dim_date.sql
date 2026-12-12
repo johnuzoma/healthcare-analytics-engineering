@@ -8,7 +8,7 @@ WITH date_spine AS (
 
 , enhancements AS (
     SELECT
-        date_day AS date,
+        date_day AS date_key,
         YEAR(date_day) AS year,
         CONCAT('Q', QUARTER(date_day), "-", DATE_FORMAT(date_day, 'yyyy')) AS quarter_year,
         CONCAT(DATE_FORMAT(date_day, 'MMM'), "-", DATE_FORMAT(date_day, 'yyyy')) AS month_year,
