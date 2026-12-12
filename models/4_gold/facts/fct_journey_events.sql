@@ -1,3 +1,10 @@
+{{ config(
+    materialized='incremental',
+    incremental_strategy='delete+insert',
+    unique_key='patient_id',
+    on_schema_change='fail'
+) }}
+
 WITH base AS (
     SELECT
         *,
@@ -9,6 +16,24 @@ WITH base AS (
             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING -- current row is excluded
         ) AS prev_ip_end_date
     FROM {{ ref('int_journey_events') }}
+
+    {% if is_incremental() %}
+    /*When is_incremental() is true, base loads the full history of every patient 
+    who has at least one row with loaded_at at or after the latest loaded_at already 
+    in the fact table. It's not just the new rows. That's what lets the window functions 
+    recalculate correctly. When it's false, base loads every patient.*/
+
+    WHERE patient_id IN (
+        /* no need for DISTINCT as it's redundant.
+        IN only checks whether a value is in the list, so duplicates 
+        make no difference. Spark runs it as a semi join, which stops 
+        at the first match anyway.*/
+        
+        SELECT patient_id
+        FROM {{ ref('int_journey_events') }}
+        WHERE loaded_at >= (SELECT COALESCE(MAX(loaded_at), TIMESTAMP '1900-01-01') FROM {{ this }})
+    )
+    {% endif %}
 )
 
 SELECT

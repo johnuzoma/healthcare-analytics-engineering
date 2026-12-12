@@ -1,3 +1,10 @@
+{{ config(
+    materialized='incremental',
+    incremental_strategy='delete+insert',
+    unique_key='patient_id',
+    on_schema_change='fail'
+) }}
+
 WITH conditions AS (
     SELECT
         patient_id,
@@ -191,8 +198,32 @@ journeyed AS (
     FROM unioned AS u
     INNER JOIN encounter_jnys AS ej
         ON u.enc_id = ej.enc_id
+),
+
+final AS (
+    SELECT *, 1 AS is_encounter FROM encounter_jnys
+    UNION ALL
+    SELECT * FROM journeyed
 )
 
-SELECT *, 1 AS is_encounter FROM encounter_jnys
-UNION ALL
-SELECT * FROM journeyed
+{% if is_incremental() %}
+-- this CTE will only be applied on an incremental run
+, changed_patients AS (
+    SELECT DISTINCT patient_id
+    FROM final
+    -- if loaded_at is NULL or the table is truncated, all records will be loaded
+    -- uses >= to include records arriving later on the same day as the last run of this model
+    WHERE loaded_at >= (SELECT COALESCE(MAX(loaded_at), TIMESTAMP '1900-01-01') FROM {{ this }}) -- 'this' is for querying the target table
+)
+{% endif %}
+
+SELECT f.*
+FROM final AS f
+{% if is_incremental() %}
+WHERE f.patient_id IN (SELECT patient_id FROM changed_patients)
+{% endif %}
+
+/*is_incremental() check returns true if all of these hold:
+the model is configured as incremental
+the table already exists
+you didn't pass --full-refresh in the dbt run/build command*/
