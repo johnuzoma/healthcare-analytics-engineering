@@ -1,10 +1,16 @@
 SELECT
-    DATE AS date_time,
-    PATIENT AS patient_id,
-    ENCOUNTER AS encounter_id,
-    CODE AS code,
-    DESCRIPTION AS obs_description,
-    VALUE AS obs_value,
-    UNITS AS units,
-    TYPE AS obs_type
+    date AS obs_date_time,
+    CAST(date AS DATE) AS obs_date,
+    DATE_FORMAT(date, 'HH:mm:ss') AS obs_time,
+    patient AS patient_id,
+    encounter AS enc_id,
+    INITCAP(
+        REPLACE(category, '-', ' ')
+    ) AS obs_category,
+    code,
+    description AS obs_description,
+    value AS obs_value,
+    units AS obs_unit,
+    type AS obs_type,
+    loaded_at
 FROM {{ source('bronze', 'observations') }}

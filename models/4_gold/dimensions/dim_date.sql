@@ -1,14 +1,14 @@
 WITH date_spine AS (
     {{ dbt_utils.date_spine(
         datepart="day",
-        start_date="CAST('1913-01-01' AS DATE)",
+        start_date="CAST('1901-01-01' AS DATE)",
         end_date="CURRENT_DATE()"
     ) }}
 )
 
 , enhancements AS (
     SELECT
-        date_day AS date,
+        date_day AS date_key,
         YEAR(date_day) AS year,
         CONCAT('Q', QUARTER(date_day), "-", DATE_FORMAT(date_day, 'yyyy')) AS quarter_year,
         CONCAT(DATE_FORMAT(date_day, 'MMM'), "-", DATE_FORMAT(date_day, 'yyyy')) AS month_year,

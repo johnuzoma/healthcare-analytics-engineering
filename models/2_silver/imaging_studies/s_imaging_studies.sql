@@ -1,12 +1,18 @@
 SELECT
-    Id AS id,
-    DATE AS date_time,
-    PATIENT AS patient_id,
-    ENCOUNTER AS encounter_id,
-    BODYSITE_CODE AS bodysite_code,
-    BODYSITE_DESCRIPTION AS bodysite_description,
-    MODALITY_CODE AS modality_code,
-    MODALITY_DESCRIPTION AS modality_description,
-    SOP_CODE AS sop_code,
-    SOP_DESCRIPTION AS sop_description
+    id AS id,
+    date AS im_date_time,
+    CAST(date AS DATE) AS im_date,
+    DATE_FORMAT(date, 'HH:mm:ss') AS im_time,
+    patient AS patient_id,
+    encounter AS enc_id,
+    series_uid,
+    CAST(bodysite_code AS STRING) AS bodysite_code,
+    bodysite_description AS bodysite_description,
+    modality_code AS modality_code,
+    modality_description AS modality_description,
+    instance_uid,
+    sop_code,
+    sop_description AS sop_description,
+    CAST(procedure_code AS STRING) AS procedure_code,
+    loaded_at
 FROM {{ source('bronze', 'imaging_studies') }}

@@ -1,0 +1,46 @@
+version: 2
+
+seeds:
+  - name: condition_classification
+    description: |
+      Condition category per distinct condition code, classified by Claude with
+      the v1 prompt and reviewed by hand. Covers terms that do not match the
+      acute/chronic/disorder rule in s_conditions. Rows with source = manual are
+      human overrides and take precedence over the model.
+    config:
+      column_types:
+        condition_code: string
+    columns:
+      - name: condition_code
+        description: "Condition code, stored as a string."
+        data_tests:
+          - unique
+          - not_null
+      - name: condition_name
+        description: "Condition description as it appears in the source."
+      - name: condition_category
+        description: "Clinical, Physiological, Social, Historical record, or Unclear."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Clinical', 'Physiological', 'Social', 'Historical record', 'Unclear']
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: "!= 'Unclear'"
+              config:
+                severity: warn
+      - name: reason
+        description: "Model's one-sentence reasoning."
+      - name: needs_review
+        description: "Y if the model output was invalid or Unclear."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Y', 'N']
+      - name: source
+        description: "model or manual."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['model', 'manual']

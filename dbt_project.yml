@@ -44,11 +44,21 @@ models:
     2_silver:
       +materialized: table
       +schema: 2_silver
-    3_gold:
+    3_int:
       +materialized: table
-      +schema: 3_gold
+      +schema: 3_int
+    4_gold:
+      +materialized: table
+      +schema: 4_gold
+
+seeds:
+  healthcare_analytics_engineering:
+    +schema: seeds
 
 flags:
   use_managed_iceberg: true
   use_concurrent_microbatch: true
   use_materialization_v2: true
+
+info_schema:
+  version: 1
