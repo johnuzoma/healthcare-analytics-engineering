@@ -98,7 +98,7 @@ models:
                 values: ['Charge', 'Payment', 'Adjustment', 'Transfer In', 'Transfer Out']
 
       - name: txn_amount
-        data_type: double
+        data_type: decimal(12,2)
         description: "Amount charged, paid, adjusted or transferred, depending on txn_type. Filter by txn_type before summing."
         data_tests:
           - not_null
@@ -109,7 +109,7 @@ models:
                 store_failures: true
 
       - name: outstanding_amount
-        data_type: double
+        data_type: decimal(12,2)
         description: "Amount left unpaid after this transaction was applied. NULL for charges."
 
       - name: payment_method
@@ -238,7 +238,7 @@ unit_tests:
           - {id: t1, type: CHARGE, amount: 100.0, todate: "2024-01-01 09:15:00"}
           - {id: t2, type: PAYMENT, method: CC, payments: 40.0, todate: "1970-01-01 00:00:00"}
           - {id: t3, type: TRANSFEROUT, transfers: 60.0, todate: "2024-01-01 09:15:00"}
-          - {id: t4, type: TRANSFERIN, amount: 60.0, transfers: 60.0, todate: "1970-01-01 00:00:00"}
+          - {id: t4, type: TRANSFERIN, amount: 99.0, transfers: 60.0, todate: "1970-01-01 00:00:00"}
           - {id: t5, type: ADJUSTMENT, method: SYSTEM, adjustments: "25.5", todate: "2024-01-01 09:15:00"}
     expect:
       rows:

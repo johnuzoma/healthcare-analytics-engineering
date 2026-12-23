@@ -15,14 +15,16 @@ SELECT
         WHEN 'TRANSFEROUT' THEN 'Transfer Out'
     END AS txn_type,
     -- each transaction type fills a different source column
-    CASE type
-        WHEN 'CHARGE' THEN amount
-        WHEN 'PAYMENT' THEN payments
-        WHEN 'ADJUSTMENT' THEN CAST(adjustments AS DOUBLE)
-        WHEN 'TRANSFERIN' THEN transfers
-        WHEN 'TRANSFEROUT' THEN transfers
-    END AS txn_amount,
-    outstanding AS outstanding_amount,
+    TRY_CAST(
+        CASE type
+            WHEN 'CHARGE' THEN amount
+            WHEN 'PAYMENT' THEN payments
+            WHEN 'ADJUSTMENT' THEN CAST(adjustments AS DOUBLE)
+            WHEN 'TRANSFERIN' THEN transfers
+            WHEN 'TRANSFEROUT' THEN transfers
+        END 
+    AS DECIMAL(12, 2)) AS txn_amount,
+    TRY_CAST(outstanding AS DECIMAL(12, 2)) AS outstanding_amount,
     CASE method
         WHEN 'CC' THEN 'Credit Card'
         WHEN 'ECHECK' THEN 'eCheck'
