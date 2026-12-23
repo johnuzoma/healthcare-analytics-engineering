@@ -1,0 +1,249 @@
+version: 2
+
+models:
+  - name: s_claims_transactions
+    description: |
+      One row per claim transaction: a charge, a payment, an adjustment, a
+      transfer in or a transfer out. Joins to s_claims on claim_id.
+
+      Always filter txn_amount by txn_type before summing. Otherwise charges,
+      payments, adjustments and transfers are added together.
+
+      Adjustments (and the System payment method that goes with them) are valid
+      in the Synthea data dictionary, but the current data has none.
+
+      Known source issues:
+      - The source uses 1970-01-01 as a placeholder for a missing end date. It
+        is set to NULL here.
+      - A few transactions end before they start. They are kept as they are.
+      - Total payments exceed total charges on some claims. Amounts are not
+        adjusted.
+
+    columns:
+      - name: txn_id
+        data_type: string
+        description: "Transaction identifier. Unique in this model."
+        data_tests:
+          - unique
+          - not_null
+
+      - name: claim_id
+        data_type: string
+        description: "Claim the transaction belongs to."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('s_claims')
+                field: claim_id
+
+      - name: charge_id
+        data_type: int
+        description: "Numeric transaction number from the source. Unique per transaction, whatever its type."
+        data_tests:
+          - unique
+          - not_null
+
+      - name: patient_id
+        data_type: string
+        description: "Patient the transaction is for."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('s_patients')
+                field: id
+
+      - name: enc_id
+        data_type: string
+        description: "Encounter the transaction relates to (appointment id in the source)."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('s_encounters')
+                field: enc_id
+
+      - name: provider_id
+        data_type: string
+        description: "Provider on the transaction."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('s_providers')
+                field: id
+
+      - name: organization_id
+        data_type: string
+        description: "Organization where the service took place (place of service in the source)."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('s_organizations')
+                field: id
+
+      - name: department_id
+        data_type: int
+        description: "Department identifier from the source. There is no department lookup table."
+
+      - name: txn_type
+        data_type: string
+        description: "Charge (original line item), Payment (by a payer or the patient), Adjustment (change to the charge without a payment), Transfer In or Transfer Out (balance moved to another payer or the patient)."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Charge', 'Payment', 'Adjustment', 'Transfer In', 'Transfer Out']
+
+      - name: txn_amount
+        data_type: decimal(12,2)
+        description: "Amount charged, paid, adjusted or transferred, depending on txn_type. Filter by txn_type before summing."
+        data_tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= 0"
+              config:
+                store_failures: true
+
+      - name: outstanding_amount
+        data_type: decimal(12,2)
+        description: "Amount left unpaid after this transaction was applied. NULL for charges."
+
+      - name: payment_method
+        data_type: string
+        description: "How the payment was made. System means an adjustment without a payment. NULL for charges and transfers."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Cash', 'Check', 'eCheck', 'Copay', 'Credit Card', 'System']
+          - not_null:
+              config:
+                where: "txn_type = 'Payment'"
+
+      - name: responsible_party
+        data_type: string
+        description: "Who the charge or transferred balance is assigned to: Primary Payer, Secondary Payer or Patient. NULL for payments and transfers out."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Primary Payer', 'Secondary Payer', 'Patient']
+          - not_null:
+              config:
+                where: "txn_type IN ('Charge', 'Transfer In')"
+
+      - name: transfer_out_charge_id
+        data_type: int
+        description: "For a Transfer In, the charge_id of the matching Transfer Out. NULL for other types."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('s_claims_transactions')
+                field: charge_id
+          - not_null:
+              config:
+                where: "txn_type = 'Transfer In'"
+
+      - name: procedure_code
+        data_type: string
+        description: "Code of the procedure or service billed: SNOMED-CT, or another system such as CVX for vaccines."
+        data_tests:
+          - not_null
+
+      - name: txn_description
+        data_type: string
+        description: "Description of the item billed, whitespace cleaned."
+
+      - name: diagnosis_ref_1
+        data_type: int
+        description: "Position of a related diagnosis on the claim, not a code (1 means diagnosis_code_1 in s_claims)."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+                max_value: 8
+
+      - name: diagnosis_ref_2
+        data_type: int
+        description: "Position of the second related diagnosis on the claim. NULL when there is none."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+                max_value: 8
+
+      - name: diagnosis_ref_3
+        data_type: int
+        description: "Position of the third related diagnosis on the claim. NULL when there is none."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+                max_value: 8
+
+      - name: diagnosis_ref_4
+        data_type: int
+        description: "Position of the fourth related diagnosis on the claim. NULL when there is none."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+                max_value: 8
+
+      - name: txn_start_ts
+        data_type: timestamp_ltz
+        description: "Transaction start timestamp."
+        data_tests:
+          - not_null
+
+      - name: txn_start_date
+        data_type: date
+        description: "Transaction start date."
+
+      - name: txn_start_time
+        data_type: string
+        description: "Transaction start time (HH:mm:ss)."
+
+      - name: txn_end_ts
+        data_type: timestamp_ltz
+        description: "Transaction end timestamp. NULL when the source has no end date."
+        data_tests:
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= txn_start_ts"
+              config:
+                severity: warn
+                store_failures: true
+
+      - name: txn_end_date
+        data_type: date
+        description: "Transaction end date. NULL when the source has no end date."
+
+      - name: txn_end_time
+        data_type: string
+        description: "Transaction end time (HH:mm:ss). NULL when the source has no end date."
+
+      - name: loaded_at
+        data_type: timestamp_ltz
+        description: "When the row was loaded into bronze."
+
+unit_tests:
+  - name: test_txn_amount_and_end_date
+    model: s_claims_transactions
+    given:
+      - input: source('bronze', 'claims_transactions')
+        rows:
+          - {id: t1, type: CHARGE, amount: 100.0, todate: "2024-01-01 09:15:00"}
+          - {id: t2, type: PAYMENT, method: CC, payments: 40.0, todate: "1970-01-01 00:00:00"}
+          - {id: t3, type: TRANSFEROUT, transfers: 60.0, todate: "2024-01-01 09:15:00"}
+          - {id: t4, type: TRANSFERIN, amount: 99.0, transfers: 60.0, todate: "1970-01-01 00:00:00"}
+          - {id: t5, type: ADJUSTMENT, method: SYSTEM, adjustments: "25.5", todate: "2024-01-01 09:15:00"}
+    expect:
+      rows:
+        - {txn_id: t1, txn_type: Charge, txn_amount: 100.0, payment_method: null, txn_end_date: "2024-01-01", txn_end_time: "09:15:00"}
+        - {txn_id: t2, txn_type: Payment, txn_amount: 40.0, payment_method: Credit Card, txn_end_date: null, txn_end_time: null}
+        - {txn_id: t3, txn_type: Transfer Out, txn_amount: 60.0, payment_method: null, txn_end_date: "2024-01-01", txn_end_time: "09:15:00"}
+        - {txn_id: t4, txn_type: Transfer In, txn_amount: 60.0, payment_method: null, txn_end_date: null, txn_end_time: null}
+        - {txn_id: t5, txn_type: Adjustment, txn_amount: 25.5, payment_method: System, txn_end_date: "2024-01-01", txn_end_time: "09:15:00"}

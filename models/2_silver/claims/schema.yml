@@ -1,0 +1,238 @@
+version: 2
+
+models:
+  - name: s_claims
+    description: |
+      One row per claim. An encounter can have several claims, so enc_id repeats.
+      Amounts are not held here: they are in s_claims_transactions, which joins
+      on claim_id.
+
+      Insurance '0' in the source means no insurance. For both the primary and
+      the secondary payer it is replaced with the 'No Insurance' payer id.
+
+    columns:
+      - name: claim_id
+        data_type: string
+        description: "Claim identifier. Unique in this model."
+        data_tests:
+          - unique
+          - not_null
+
+      - name: patient_id
+        data_type: string
+        description: "Patient the claim is for."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('s_patients')
+                field: id
+
+      - name: enc_id
+        data_type: string
+        description: "Encounter the claim was raised for (appointment id in the source)."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('s_encounters')
+                field: enc_id
+
+      - name: provider_id
+        data_type: string
+        description: "Provider on the claim."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('s_providers')
+                field: id
+
+      - name: primary_payer_id
+        data_type: string
+        description: "Primary payer. Uninsured claims carry the 'No Insurance' payer id."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('s_payers')
+                field: id
+
+      - name: secondary_payer_id
+        data_type: string
+        description: "Secondary payer. Claims without one carry the 'No Insurance' payer id."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('s_payers')
+                field: id
+
+      - name: department_id
+        data_type: int
+        description: "Department identifier from the source. There is no department lookup table."
+        data_tests:
+          - not_null
+
+      - name: primary_payer_claim_type
+        data_type: string
+        description: "Type of claim made to primary payer: Professional or Institutional."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Professional', 'Institutional']
+
+      - name: secondary_payer_claim_type
+        data_type: string
+        description: "Type of claim made to secondary payer: Professional or Institutional."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['No Claim', 'Professional', 'Institutional']
+
+      - name: primary_payer_status
+        data_type: string
+        description: "Status of the claim from the primary insurance: Billed or Closed."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Closed', 'Billed']
+
+      - name: secondary_payer_status
+        data_type: string
+        description: "Status of the claim from the secondary insurance: Billed or Closed."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Closed', 'Billed']
+
+      - name: patient_status
+        data_type: string
+        description: "Status of the claim from the patient: Billed or Closed."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Closed', 'Billed']
+
+      - name: diagnosis_code_1
+        data_type: string
+        description: "First diagnosis code on the claim."
+        data_tests:
+          - not_null
+
+      - name: diagnosis_code_2
+        data_type: string
+        description: "Second diagnosis code. NULL when there is none."
+
+      - name: diagnosis_code_3
+        data_type: string
+        description: "Third diagnosis code. NULL when there is none."
+
+      - name: diagnosis_code_4
+        data_type: string
+        description: "Fourth diagnosis code. NULL when there is none."
+
+      - name: diagnosis_code_5
+        data_type: string
+        description: "Fifth diagnosis code. NULL when there is none."
+
+      - name: diagnosis_code_6
+        data_type: string
+        description: "Sixth diagnosis code. NULL when there is none."
+
+      - name: diagnosis_code_7
+        data_type: string
+        description: "Seventh diagnosis code. NULL when there is none."
+
+      - name: diagnosis_code_8
+        data_type: string
+        description: "Eighth diagnosis code. NULL when there is none."
+
+      - name: illness_start_ts
+        data_type: timestamp_ltz
+        description: "When the patient experienced symptoms. Can differ from the service date."
+        data_tests:
+          - not_null
+
+      - name: illness_start_date
+        data_type: date
+        description: "Date part of illness_start_ts."
+
+      - name: service_ts
+        data_type: timestamp_ltz
+        description: "Service timestamp."
+
+      - name: service_date
+        data_type: date
+        description: "Service date."
+        data_tests:
+          - not_null
+
+      - name: service_time
+        data_type: string
+        description: "Service time (HH:mm:ss)."
+
+      - name: primary_payer_last_billed_ts
+        data_type: timestamp_ltz
+        description: "When the claim was last sent to the primary insurance."
+        data_tests:
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= service_ts"
+              config:
+                store_failures: true
+
+      - name: primary_payer_last_billed_date
+        data_type: date
+        description: "Date part of primary_payer_last_billed_ts."
+
+      - name: secondary_payer_last_billed_ts
+        data_type: timestamp_ltz
+        description: "When the claim was last sent to the secondary insurance."
+        data_tests:
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= service_ts"
+              config:
+                store_failures: true
+
+      - name: secondary_payer_last_billed_date
+        data_type: date
+        description: "Date part of secondary_payer_last_billed_ts."
+
+      - name: patient_last_billed_ts
+        data_type: timestamp_ltz
+        description: "When the claim was last sent to the patient."
+        data_tests:
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= service_ts"
+              config:
+                store_failures: true
+
+      - name: patient_last_billed_date
+        data_type: date
+        description: "Date part of patient_last_billed_ts."
+
+      - name: loaded_at
+        data_type: timestamp_ltz
+        description: "When the row was loaded into bronze."
+
+unit_tests:
+  - name: test_claim_payer_mapping
+    model: s_claims
+    given:
+      - input: source('bronze', 'claims')
+        rows:
+          - {id: c1, primarypatientinsuranceid: "0", secondarypatientinsuranceid: "0"}
+          - {id: c2, primarypatientinsuranceid: "payer1", secondarypatientinsuranceid: "0"}
+          - {id: c3, primarypatientinsuranceid: "payer1", secondarypatientinsuranceid: "payer2"}
+    expect:
+      rows:
+        - {claim_id: c1, primary_payer_id: "b1c428d6-4f07-31e0-90f0-68ffa6ff8c76", secondary_payer_id: "b1c428d6-4f07-31e0-90f0-68ffa6ff8c76"}
+        - {claim_id: c2, primary_payer_id: "payer1", secondary_payer_id: "b1c428d6-4f07-31e0-90f0-68ffa6ff8c76"}
+        - {claim_id: c3, primary_payer_id: "payer1", secondary_payer_id: "payer2"}
