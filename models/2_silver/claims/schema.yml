@@ -87,10 +87,9 @@ models:
         data_type: string
         description: "Type of claim made to secondary payer: Professional or Institutional."
         data_tests:
-          - not_null
           - accepted_values:
               arguments:
-                values: ['No Claim', 'Professional', 'Institutional']
+                values: ['Professional', 'Institutional']
 
       - name: primary_payer_status
         data_type: string

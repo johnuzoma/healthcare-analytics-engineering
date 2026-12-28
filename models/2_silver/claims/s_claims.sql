@@ -5,11 +5,11 @@ SELECT
     providerid AS provider_id,
     -- '0' means no insurance: use the 'No Insurance' payer id, as encounters do
     CASE
-        WHEN primarypatientinsuranceid = '0' THEN 'b1c428d6-4f07-31e0-90f0-68ffa6ff8c76'
+        WHEN primarypatientinsuranceid = '0' THEN '{{ var("no_insurance_payer_id") }}'
         ELSE primarypatientinsuranceid
     END AS primary_payer_id,
     CASE
-        WHEN secondarypatientinsuranceid = '0' THEN 'b1c428d6-4f07-31e0-90f0-68ffa6ff8c76'
+        WHEN secondarypatientinsuranceid = '0' THEN '{{ var("no_insurance_payer_id") }}'
         ELSE secondarypatientinsuranceid
     END AS secondary_payer_id,
     departmentid AS department_id,
@@ -18,7 +18,7 @@ SELECT
         WHEN 2 THEN 'Institutional'
     END AS primary_payer_claim_type,
     CASE healthcareclaimtypeid2
-        WHEN 0 THEN 'No Claim'
+        WHEN 0 THEN NULL
         WHEN 1 THEN 'Professional'
         WHEN 2 THEN 'Institutional'
     END AS secondary_payer_claim_type,

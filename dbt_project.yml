@@ -62,3 +62,7 @@ flags:
 
 info_schema:
   version: 1
+
+vars:
+  no_insurance_payer_id: "b1c428d6-4f07-31e0-90f0-68ffa6ff8c76"
+  preauth_charge_threshold: 1200
