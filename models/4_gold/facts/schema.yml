@@ -703,9 +703,166 @@ models:
         agg: average
         expr: days_overdue
 
-# -----------------------------------------------------------------------------
-# Ratio metrics (top-level because they combine metrics)
-# -----------------------------------------------------------------------------
+  # ---------------------------------------------------------------------------
+  # fct_claim_defects (simulated audit data)
+  # ---------------------------------------------------------------------------
+  - name: fct_claim_defects
+    description: |
+      One row per claim with the defect detected by the audit rules and the charge
+      at risk. Built on a SIMULATED fault overlay, so figures are illustrative only.
+      Each claim gets one defect: the first rule that fails, in this order: bed map,
+      room cover, cover dates, form missing, form late, authorisation missing,
+      authorisation late. Otherwise Clean.
+    config:
+      tags: ['simulated']
+    data_tests:
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "amount_at_risk = CASE WHEN detected_defect = 'Clean' THEN 0 ELSE total_charged END"
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "is_insured OR detected_defect = 'Clean'"
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "detected_defect NOT IN ('Bed not on insurer map', 'Room above plan cover') OR enc_class = 'Inpatient'"
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "detected_defect NOT IN ('No prior authorisation', 'Authorised after service') OR requires_preauth"
+    columns:
+      - name: claim_id
+        data_type: string
+        description: "Claim identifier. Primary key."
+        data_tests:
+          - unique
+          - not_null
+
+      - name: patient_id
+        data_type: string
+        description: "{{ doc('patient_id') }}"
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_patient')
+                field: id
+
+      - name: primary_payer_id
+        data_type: string
+        description: "Primary payer. Uninsured claims carry the 'No Insurance' payer id."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_payer')
+                field: id
+
+      - name: secondary_payer_id
+        data_type: string
+        description: "Secondary payer. Claims without one carry the 'No Insurance' payer id."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_payer')
+                field: id
+
+      - name: is_insured
+        data_type: boolean
+        description: "True if the primary or secondary payer is not 'No Insurance'."
+        data_tests:
+          - not_null
+
+      - name: primary_payer_claim_type
+        data_type: string
+        description: "Claim type sent to the primary payer: Professional or Institutional."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Professional', 'Institutional']
+
+      - name: secondary_payer_claim_type
+        data_type: string
+        description: "Claim type sent to the secondary payer: Professional or Institutional. NULL when none."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Professional', 'Institutional']
+
+      - name: enc_class
+        data_type: string
+        description: "Encounter class."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Ambulatory', 'Wellness', 'Outpatient', 'Urgent Care', 'Emergency', 'Inpatient']
+
+      - name: enc_start_date
+        data_type: date
+        description: "Encounter start date, used as the service date."
+        data_tests:
+          - not_null
+
+      - name: enc_end_date
+        data_type: date
+        description: "Encounter end date."
+        data_tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= enc_start_date"
+
+      - name: total_charged
+        data_type: decimal(22,2)
+        description: "Sum of charges on the claim."
+        data_tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= 0"
+
+      - name: total_paid
+        data_type: decimal(22,2)
+        description: "Sum of payments on the claim. Can exceed total_charged (known source issue)."
+        data_tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= 0"
+
+      - name: total_transferred_to_patient
+        data_type: decimal(22,2)
+        description: "Balance transferred to the patient."
+        data_tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= 0"
+
+      - name: requires_preauth
+        data_type: boolean
+        description: "Simulated rule: true if the claim needed prior authorisation."
+        data_tests:
+          - not_null
+
+      - name: detected_defect
+        data_type: string
+        description: "First audit rule the claim fails, or Clean."
+        data_tests:
+          - not_null
+          - assert_matches_planted_fault:
+              arguments:
+                compare_model: ref('int_claims_audit_base')
+
+      - name: amount_at_risk
+        data_type: decimal(22,2)
+        description: "total_charged when a defect is detected, else 0. Not reduced by payments already received."
+        data_tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= 0"
 
 # -----------------------------------------------------------------------------
 # Ratio metrics (top-level: they combine metrics, some across models)
@@ -738,3 +895,34 @@ metrics:
     type: ratio
     numerator: journeys_with_breakpoint
     denominator: journey_count
+
+unit_tests:
+  - name: test_claim_defect_rules
+    description: "Each audit rule, its date boundaries, rule precedence and the amount at risk."
+    model: fct_claim_defects
+    given:
+      - input: ref('insurer_bed_map')
+        rows:
+          - {bed_id: BED-01}
+      - input: ref('int_claims_audit_base')
+        rows:
+          # clean: lower-case bed id, cover starts and preauth dated on the service date
+          - {claim_id: c1, total_charged: 100, bed_id: bed-01, room_type: Single, plan_room_cover: Single, enc_start_date: "2024-01-10", enc_end_date: "2024-01-12", cover_start_date: "2024-01-10", cover_end_date: "2025-01-12", form_signed_date: "2024-01-12", requires_preauth: true, preauth_ref: PA-100000, preauth_date: "2024-01-10"}
+          # fails bed map and form: the bed rule wins
+          - {claim_id: c2, total_charged: 200, bed_id: SURGE-01, room_type: Single, plan_room_cover: Single, enc_start_date: "2024-01-10", enc_end_date: "2024-01-12", cover_start_date: "2023-01-10", cover_end_date: "2025-01-12", form_signed_date: null, requires_preauth: false, preauth_ref: null, preauth_date: null}
+          - {claim_id: c3, total_charged: 300, bed_id: BED-01, room_type: Single, plan_room_cover: Multi, enc_start_date: "2024-01-10", enc_end_date: "2024-01-12", cover_start_date: "2023-01-10", cover_end_date: "2025-01-12", form_signed_date: "2024-01-10", requires_preauth: false, preauth_ref: null, preauth_date: null}
+          - {claim_id: c4, total_charged: 400, bed_id: null, room_type: null, plan_room_cover: null, enc_start_date: "2024-01-10", enc_end_date: "2024-01-10", cover_start_date: "2024-01-11", cover_end_date: "2025-01-10", form_signed_date: "2024-01-10", requires_preauth: false, preauth_ref: null, preauth_date: null}
+          - {claim_id: c5, total_charged: 500, bed_id: null, room_type: null, plan_room_cover: null, enc_start_date: "2024-01-10", enc_end_date: "2024-01-10", cover_start_date: "2023-01-10", cover_end_date: "2025-01-10", form_signed_date: null, requires_preauth: false, preauth_ref: null, preauth_date: null}
+          - {claim_id: c6, total_charged: 600, bed_id: null, room_type: null, plan_room_cover: null, enc_start_date: "2024-01-10", enc_end_date: "2024-01-10", cover_start_date: "2023-01-10", cover_end_date: "2025-01-10", form_signed_date: "2024-01-15", requires_preauth: false, preauth_ref: null, preauth_date: null}
+          - {claim_id: c7, total_charged: 700, bed_id: null, room_type: null, plan_room_cover: null, enc_start_date: "2024-01-10", enc_end_date: "2024-01-10", cover_start_date: "2023-01-10", cover_end_date: "2025-01-10", form_signed_date: "2024-01-10", requires_preauth: true, preauth_ref: null, preauth_date: null}
+          - {claim_id: c8, total_charged: 800, bed_id: null, room_type: null, plan_room_cover: null, enc_start_date: "2024-01-10", enc_end_date: "2024-01-10", cover_start_date: "2023-01-10", cover_end_date: "2025-01-10", form_signed_date: "2024-01-10", requires_preauth: true, preauth_ref: PA-100001, preauth_date: "2024-01-11"}
+    expect:
+      rows:
+        - {claim_id: c1, detected_defect: Clean, amount_at_risk: 0}
+        - {claim_id: c2, detected_defect: Bed not on insurer map, amount_at_risk: 200}
+        - {claim_id: c3, detected_defect: Room above plan cover, amount_at_risk: 300}
+        - {claim_id: c4, detected_defect: No cover on service date, amount_at_risk: 400}
+        - {claim_id: c5, detected_defect: Form not signed, amount_at_risk: 500}
+        - {claim_id: c6, detected_defect: Form signed after service, amount_at_risk: 600}
+        - {claim_id: c7, detected_defect: No prior authorisation, amount_at_risk: 700}
+        - {claim_id: c8, detected_defect: Authorised after service, amount_at_risk: 800}
