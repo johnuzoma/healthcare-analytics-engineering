@@ -30,6 +30,7 @@ base AS (
         AS is_insured,
         c.primary_payer_claim_type,
         c.secondary_payer_claim_type,
+        c.service_date,
         e.enc_start_date,
         e.enc_end_date,
         e.enc_class,
@@ -39,7 +40,7 @@ base AS (
         pa.claim_id IS NOT NULL AS requires_preauth,
         PMOD(XXHASH64(c.claim_id), 100) AS bucket
     FROM {{ ref('s_claims') }} c
-    INNER JOIN {{ ref('s_encounter_journeys') }} e
+    LEFT JOIN {{ ref('s_encounter_journeys') }} e
         ON c.enc_id = e.enc_id
     LEFT JOIN agg_claims_txn t
         ON c.claim_id = t.claim_id
@@ -51,7 +52,7 @@ planted AS (
     SELECT
         *,
         CASE
-            WHEN NOT is_insured THEN NULL
+            WHEN NOT is_insured THEN 'NA'
             WHEN bucket < 5 AND enc_class = 'Inpatient' THEN 'Bed not on insurer map'
             WHEN bucket BETWEEN 5 AND 9 AND enc_class = 'Inpatient' THEN 'Room above plan cover'
             WHEN bucket BETWEEN 10 AND 14 THEN 'No cover on service date'
@@ -67,44 +68,44 @@ SELECT
     * EXCEPT (bucket),
 
     CASE
-        WHEN enc_class <> 'Inpatient' THEN NULL
+        WHEN enc_class <> 'Inpatient' THEN 'NA'
         WHEN planted_fault = 'Bed not on insurer map' THEN 'SURGE-01'
         ELSE CONCAT('BED-', LPAD(CAST(PMOD(XXHASH64(claim_id, 'bed'), 40) AS STRING), 2, '0'))
     END AS bed_id,
 
     CASE
-        WHEN enc_class <> 'Inpatient' THEN NULL
+        WHEN enc_class <> 'Inpatient' THEN 'NA'
         WHEN planted_fault = 'Room above plan cover' THEN 'Single'
         WHEN PMOD(XXHASH64(claim_id, 'room'), 2) = 0 THEN 'Single'
         ELSE 'Multi'
     END AS room_type,
 
     CASE 
-        WHEN enc_class <> 'Inpatient' THEN NULL
+        WHEN enc_class <> 'Inpatient' THEN 'NA'
         WHEN planted_fault = 'Room above plan cover' THEN 'Multi' 
         ELSE 'Single' 
     END AS plan_room_cover,
 
     CASE
-        WHEN planted_fault = 'No cover on service date' THEN DATE_ADD(enc_start_date, 1)
-        ELSE DATE_SUB(enc_start_date, 365)
+        WHEN planted_fault = 'No cover on service date' THEN DATE_ADD(service_date, 1)
+        ELSE DATE_SUB(service_date, 150)
     END AS cover_start_date,
-    DATE_ADD(enc_end_date, 365) AS cover_end_date,
+    DATE_ADD(cover_start_date, 364) AS cover_end_date,
 
     CASE
         WHEN planted_fault = 'Form not signed' THEN NULL
-        WHEN planted_fault = 'Form signed after service' THEN DATE_ADD(enc_end_date, 5)
-        ELSE enc_start_date
+        WHEN planted_fault = 'Form signed after service' THEN DATE_ADD(service_date, 5)
+        ELSE service_date
     END AS form_signed_date,
 
     CASE
-        WHEN NOT requires_preauth OR planted_fault = 'No prior authorisation' THEN NULL
+        WHEN NOT requires_preauth OR planted_fault = 'No prior authorisation' THEN 'NA'
         ELSE CONCAT('PA-', CAST(PMOD(XXHASH64(claim_id, 'pa'), 900000) + 100000 AS STRING))
     END AS preauth_ref,
 
     CASE
         WHEN NOT requires_preauth OR planted_fault = 'No prior authorisation' THEN NULL
-        WHEN planted_fault = 'Authorised after service' THEN DATE_ADD(enc_start_date, 3)
-        ELSE DATE_SUB(enc_start_date, 7)
+        WHEN planted_fault = 'Authorised after service' THEN DATE_ADD(service_date, 3)
+        ELSE DATE_SUB(service_date, 7)
     END AS preauth_date
 FROM planted

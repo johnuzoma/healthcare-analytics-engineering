@@ -703,25 +703,17 @@ models:
         agg: average
         expr: days_overdue
 
-  # ---------------------------------------------------------------------------
-  # fct_claim_defects (simulated audit data)
-  # ---------------------------------------------------------------------------
   - name: fct_claim_defects
     description: |
-      One row per claim with the defect detected by the audit rules and the charge
-      at risk. Built on a SIMULATED fault overlay, so figures are illustrative only.
-      Each claim gets one defect: the first rule that fails, in this order: bed map,
-      room cover, cover dates, form missing, form late, authorisation missing,
-      authorisation late. Otherwise Clean.
-    config:
-      tags: ['simulated']
+      One row per insured claim with the first audit rule it fails, or Clean, and
+      the charges at risk. Uninsured claims are excluded. Rules run
+      in this order: bed map, room cover, service-date cover, form signature, prior
+      authorisation. Built on simulated audit data.
     data_tests:
-      - dbt_utils.expression_is_true:
+      - equal_rowcount_where:
           arguments:
-            expression: "amount_at_risk = CASE WHEN detected_defect = 'Clean' THEN 0 ELSE total_charged END"
-      - dbt_utils.expression_is_true:
-          arguments:
-            expression: "is_insured OR detected_defect = 'Clean'"
+            compare_model: ref('int_claims_audit_base')
+            compare_where: "is_insured"
       - dbt_utils.expression_is_true:
           arguments:
             expression: "detected_defect NOT IN ('Bed not on insurer map', 'Room above plan cover') OR enc_class = 'Inpatient'"
@@ -738,7 +730,7 @@ models:
 
       - name: patient_id
         data_type: string
-        description: "{{ doc('patient_id') }}"
+        description: "Patient on the claim."
         data_tests:
           - not_null
           - relationships:
@@ -748,7 +740,7 @@ models:
 
       - name: primary_payer_id
         data_type: string
-        description: "Primary payer. Uninsured claims carry the 'No Insurance' payer id."
+        description: "Primary payer. Can be 'No Insurance' when only the secondary payer covers the claim."
         data_tests:
           - not_null
           - relationships:
@@ -758,7 +750,7 @@ models:
 
       - name: secondary_payer_id
         data_type: string
-        description: "Secondary payer. Claims without one carry the 'No Insurance' payer id."
+        description: "Secondary payer. The 'No Insurance' payer id when there is none."
         data_tests:
           - not_null
           - relationships:
@@ -766,15 +758,9 @@ models:
                 to: ref('dim_payer')
                 field: id
 
-      - name: is_insured
-        data_type: boolean
-        description: "True if the primary or secondary payer is not 'No Insurance'."
-        data_tests:
-          - not_null
-
       - name: primary_payer_claim_type
         data_type: string
-        description: "Claim type sent to the primary payer: Professional or Institutional."
+        description: "Primary payer claim type: Professional or Institutional."
         data_tests:
           - not_null
           - accepted_values:
@@ -783,7 +769,7 @@ models:
 
       - name: secondary_payer_claim_type
         data_type: string
-        description: "Claim type sent to the secondary payer: Professional or Institutional. NULL when none."
+        description: "Secondary payer claim type: Professional or Institutional. NULL when not supplied."
         data_tests:
           - accepted_values:
               arguments:
@@ -798,15 +784,21 @@ models:
               arguments:
                 values: ['Ambulatory', 'Wellness', 'Outpatient', 'Urgent Care', 'Emergency', 'Inpatient']
 
+      - name: service_date
+        data_type: date
+        description: "Service date on the claim, used by the cover and prior authorisation rules."
+        data_tests:
+          - not_null
+
       - name: enc_start_date
         data_type: date
-        description: "Encounter start date, used as the service date."
+        description: "Start date of the claim's encounter."
         data_tests:
           - not_null
 
       - name: enc_end_date
         data_type: date
-        description: "Encounter end date."
+        description: "End date of the claim's encounter."
         data_tests:
           - not_null
           - dbt_utils.expression_is_true:
@@ -815,7 +807,7 @@ models:
 
       - name: total_charged
         data_type: decimal(22,2)
-        description: "Sum of charges on the claim."
+        description: "Sum of Charge transactions on the claim."
         data_tests:
           - not_null
           - dbt_utils.expression_is_true:
@@ -824,7 +816,7 @@ models:
 
       - name: total_paid
         data_type: decimal(22,2)
-        description: "Sum of payments on the claim. Can exceed total_charged (known source issue)."
+        description: "Sum of Payment transactions. Can exceed total_charged (source issue)."
         data_tests:
           - not_null
           - dbt_utils.expression_is_true:
@@ -833,7 +825,7 @@ models:
 
       - name: total_transferred_to_patient
         data_type: decimal(22,2)
-        description: "Balance transferred to the patient."
+        description: "Amount transferred to the patient."
         data_tests:
           - not_null
           - dbt_utils.expression_is_true:
@@ -842,7 +834,7 @@ models:
 
       - name: requires_preauth
         data_type: boolean
-        description: "Simulated rule: true if the claim needed prior authorisation."
+        description: "Simulated rule: true if any single charge exceeds var preauth_charge_threshold."
         data_tests:
           - not_null
 
@@ -851,18 +843,27 @@ models:
         description: "First audit rule the claim fails, or Clean."
         data_tests:
           - not_null
-          - assert_matches_planted_fault:
+          - accepted_values:
               arguments:
-                compare_model: ref('int_claims_audit_base')
+                values: ['Bed not on insurer map', 'Room above plan cover', 'No cover on service date', 'Form not signed', 'Form signed after service', 'No prior authorisation', 'Authorised after service', 'Clean']
 
       - name: amount_at_risk
         data_type: decimal(22,2)
-        description: "total_charged when a defect is detected, else 0. Not reduced by payments already received."
+        description: "total_charged when a defect is detected, otherwise 0. Payments already received are not deducted."
         data_tests:
           - not_null
           - dbt_utils.expression_is_true:
               arguments:
-                expression: ">= 0"
+                expression: "= CASE WHEN detected_defect <> 'Clean' THEN total_charged ELSE 0 END"
+
+      - name: amount_unpaid
+        data_type: decimal(22,2)
+        description: "Charges minus payments on defective claims, never below 0. 0 for clean claims. Not proven loss."
+        data_tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: "= CASE WHEN detected_defect <> 'Clean' THEN GREATEST(total_charged - total_paid, 0) ELSE 0 END"
 
 # -----------------------------------------------------------------------------
 # Ratio metrics (top-level: they combine metrics, some across models)
@@ -898,7 +899,7 @@ metrics:
 
 unit_tests:
   - name: test_claim_defect_rules
-    description: "Each audit rule, its date boundaries, rule precedence and the amount at risk."
+    description: "Each detection rule, rule precedence, service date use, uninsured exclusion, bed match and amount at risk."
     model: fct_claim_defects
     given:
       - input: ref('insurer_bed_map')
@@ -906,23 +907,24 @@ unit_tests:
           - {bed_id: BED-01}
       - input: ref('int_claims_audit_base')
         rows:
-          # clean: lower-case bed id, cover starts and preauth dated on the service date
-          - {claim_id: c1, total_charged: 100, bed_id: bed-01, room_type: Single, plan_room_cover: Single, enc_start_date: "2024-01-10", enc_end_date: "2024-01-12", cover_start_date: "2024-01-10", cover_end_date: "2025-01-12", form_signed_date: "2024-01-12", requires_preauth: true, preauth_ref: PA-100000, preauth_date: "2024-01-10"}
-          # fails bed map and form: the bed rule wins
-          - {claim_id: c2, total_charged: 200, bed_id: SURGE-01, room_type: Single, plan_room_cover: Single, enc_start_date: "2024-01-10", enc_end_date: "2024-01-12", cover_start_date: "2023-01-10", cover_end_date: "2025-01-12", form_signed_date: null, requires_preauth: false, preauth_ref: null, preauth_date: null}
-          - {claim_id: c3, total_charged: 300, bed_id: BED-01, room_type: Single, plan_room_cover: Multi, enc_start_date: "2024-01-10", enc_end_date: "2024-01-12", cover_start_date: "2023-01-10", cover_end_date: "2025-01-12", form_signed_date: "2024-01-10", requires_preauth: false, preauth_ref: null, preauth_date: null}
-          - {claim_id: c4, total_charged: 400, bed_id: null, room_type: null, plan_room_cover: null, enc_start_date: "2024-01-10", enc_end_date: "2024-01-10", cover_start_date: "2024-01-11", cover_end_date: "2025-01-10", form_signed_date: "2024-01-10", requires_preauth: false, preauth_ref: null, preauth_date: null}
-          - {claim_id: c5, total_charged: 500, bed_id: null, room_type: null, plan_room_cover: null, enc_start_date: "2024-01-10", enc_end_date: "2024-01-10", cover_start_date: "2023-01-10", cover_end_date: "2025-01-10", form_signed_date: null, requires_preauth: false, preauth_ref: null, preauth_date: null}
-          - {claim_id: c6, total_charged: 600, bed_id: null, room_type: null, plan_room_cover: null, enc_start_date: "2024-01-10", enc_end_date: "2024-01-10", cover_start_date: "2023-01-10", cover_end_date: "2025-01-10", form_signed_date: "2024-01-15", requires_preauth: false, preauth_ref: null, preauth_date: null}
-          - {claim_id: c7, total_charged: 700, bed_id: null, room_type: null, plan_room_cover: null, enc_start_date: "2024-01-10", enc_end_date: "2024-01-10", cover_start_date: "2023-01-10", cover_end_date: "2025-01-10", form_signed_date: "2024-01-10", requires_preauth: true, preauth_ref: null, preauth_date: null}
-          - {claim_id: c8, total_charged: 800, bed_id: null, room_type: null, plan_room_cover: null, enc_start_date: "2024-01-10", enc_end_date: "2024-01-10", cover_start_date: "2023-01-10", cover_end_date: "2025-01-10", form_signed_date: "2024-01-10", requires_preauth: true, preauth_ref: PA-100001, preauth_date: "2024-01-11"}
+          - {claim_id: uninsured, is_insured: false, total_charged: 100, service_date: "2024-03-01"}
+          - {claim_id: uses_service_date, is_insured: true, total_charged: 100, requires_preauth: true, preauth_ref: PA-123456, preauth_date: "2024-03-02", service_date: "2024-03-02", enc_start_date: "2024-03-01", enc_end_date: "2024-03-03", cover_start_date: "2024-03-02", cover_end_date: "2025-01-01", form_signed_date: "2024-03-02"}
+          - {claim_id: clean, is_insured: true, service_date: "2024-03-01", total_charged: 100, bed_id: bed-01, room_type: Multi, plan_room_cover: Single, requires_preauth: false, enc_start_date: "2024-03-01", enc_end_date: "2024-03-03", cover_start_date: "2023-01-01", cover_end_date: "2025-01-01", form_signed_date: "2024-03-01"}
+          - {claim_id: bed_first, is_insured: true, service_date: "2024-03-01", total_charged: 100, bed_id: SURGE-01, room_type: Single, plan_room_cover: Multi, requires_preauth: false, enc_start_date: "2024-03-01", enc_end_date: "2024-03-03", cover_start_date: "2023-01-01", cover_end_date: "2025-01-01"}
+          - {claim_id: room, is_insured: true, service_date: "2024-03-01", total_charged: 100, room_type: Single, plan_room_cover: Multi, requires_preauth: false, enc_start_date: "2024-03-01", enc_end_date: "2024-03-03", cover_start_date: "2023-01-01", cover_end_date: "2025-01-01", form_signed_date: "2024-03-01"}
+          - {claim_id: no_cover, is_insured: true, service_date: "2024-03-01", total_charged: 100, requires_preauth: false, enc_start_date: "2024-03-01", enc_end_date: "2024-03-03", cover_start_date: "2024-03-02", cover_end_date: "2025-01-01", form_signed_date: "2024-03-01"}
+          - {claim_id: unsigned, is_insured: true, service_date: "2024-03-01", total_charged: 100, requires_preauth: false, enc_start_date: "2024-03-01", enc_end_date: "2024-03-03", cover_start_date: "2023-01-01", cover_end_date: "2025-01-01"}
+          - {claim_id: signed_late, is_insured: true, service_date: "2024-03-01", total_charged: 100, requires_preauth: false, enc_start_date: "2024-03-01", enc_end_date: "2024-03-03", cover_start_date: "2023-01-01", cover_end_date: "2025-01-01", form_signed_date: "2024-03-08"}
+          - {claim_id: no_preauth, preauth_ref: NA, is_insured: true, service_date: "2024-03-01", total_charged: 100, requires_preauth: true, enc_start_date: "2024-03-01", enc_end_date: "2024-03-03", cover_start_date: "2023-01-01", cover_end_date: "2025-01-01", form_signed_date: "2024-03-01"}
+          - {claim_id: preauth_late, is_insured: true, service_date: "2024-03-01", total_charged: 100, requires_preauth: true, preauth_ref: PA-123456, preauth_date: "2024-03-04", enc_start_date: "2024-03-01", enc_end_date: "2024-03-03", cover_start_date: "2023-01-01", cover_end_date: "2025-01-01", form_signed_date: "2024-03-01"}
     expect:
       rows:
-        - {claim_id: c1, detected_defect: Clean, amount_at_risk: 0}
-        - {claim_id: c2, detected_defect: Bed not on insurer map, amount_at_risk: 200}
-        - {claim_id: c3, detected_defect: Room above plan cover, amount_at_risk: 300}
-        - {claim_id: c4, detected_defect: No cover on service date, amount_at_risk: 400}
-        - {claim_id: c5, detected_defect: Form not signed, amount_at_risk: 500}
-        - {claim_id: c6, detected_defect: Form signed after service, amount_at_risk: 600}
-        - {claim_id: c7, detected_defect: No prior authorisation, amount_at_risk: 700}
-        - {claim_id: c8, detected_defect: Authorised after service, amount_at_risk: 800}
+        - {claim_id: uses_service_date, detected_defect: Clean, amount_at_risk: 0}
+        - {claim_id: clean, detected_defect: Clean, amount_at_risk: 0}
+        - {claim_id: bed_first, detected_defect: Bed not on insurer map, amount_at_risk: 100}
+        - {claim_id: room, detected_defect: Room above plan cover, amount_at_risk: 100}
+        - {claim_id: no_cover, detected_defect: No cover on service date, amount_at_risk: 100}
+        - {claim_id: unsigned, detected_defect: Form not signed, amount_at_risk: 100}
+        - {claim_id: signed_late, detected_defect: Form signed after service, amount_at_risk: 100}
+        - {claim_id: no_preauth, detected_defect: No prior authorisation, amount_at_risk: 100}
+        - {claim_id: preauth_late, detected_defect: Authorised after service, amount_at_risk: 100}

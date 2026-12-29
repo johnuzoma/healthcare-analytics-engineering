@@ -17,9 +17,9 @@ profile: 'default'
 # found in the "models/" directory. You probably won't need to change these!
 model-paths: ["models"]
 analysis-paths: ["analyses"]
-test-paths: ["tests"]
+test-paths: ["tests/singular"]  # keeps custom_generic from being read as singular tests
 seed-paths: ["seeds"]
-macro-paths: ["macros"]
+macro-paths: ["macros", "tests/custom_generic"]  # custom_generic holds generic tests
 snapshot-paths: ["snapshots"]
 
 target-path: "target"  # directory which will store compiled SQL files
