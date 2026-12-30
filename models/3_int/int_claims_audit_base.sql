@@ -23,6 +23,7 @@ base AS (
     SELECT
         c.claim_id,
         c.patient_id,
+        c.provider_id,
         c.primary_payer_id,
         c.secondary_payer_id,
         COALESCE(c.primary_payer_id, '{{ var("no_insurance_payer_id") }}') <> '{{ var("no_insurance_payer_id") }}'

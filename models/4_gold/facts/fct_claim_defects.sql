@@ -4,6 +4,7 @@ WITH detected AS (
     SELECT
         a.claim_id,
         a.patient_id,
+        a.provider_id,
         a.primary_payer_id,
         a.secondary_payer_id,
         a.primary_payer_claim_type,
